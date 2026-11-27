@@ -1,0 +1,7 @@
+/* XPM */
+static const char *normal[] = {
+"4 2 1 1",
+"r c #ff0000",
+"rrrr",
+"rrrr"
+};

@@ -1,0 +1,114 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import "Parallax.js" as Parallax
+
+Item {
+    id: content
+
+    required property string wallpaperPath
+    required property string fillMode
+    property bool isVideoSource: false
+    required property real targetProgress
+    required property bool animate
+
+    readonly property bool hasWallpaper: _displayedImage !== null
+    readonly property bool preflightReady: _readyRequest === _request
+    readonly property string preflightError: _request.error ?? _currentLoadError
+
+    readonly property var _request: Parallax.imageRequest(wallpaperPath, fillMode, isVideoSource)
+    readonly property string _currentLoadError: _startedRequest === _request ? _loadError : ""
+    property var _startedRequest: null
+    property var _readyRequest: null
+    property string _loadError: ""
+    property Image _candidateImage: null
+    property Image _displayedImage: null
+    property real _displayProgress: targetProgress
+
+    clip: true
+
+    // 只动画化列进度，换图和输出尺寸变化直接按当前进度重新取景。
+    Behavior on _displayProgress {
+        enabled: content.animate
+        NumberAnimation {
+            duration: 350
+            easing.type: Easing.OutCubic
+        }
+    }
+
+    on_RequestChanged: Qt.callLater(content._startLoad)
+    Component.onCompleted: Qt.callLater(content._startLoad)
+
+    // 每次请求独占一个候选图，过期结果永远不能替换已显示的图。
+    function _startLoad(): void {
+        const request = content._request;
+        if (content._startedRequest === request)
+            return;
+
+        content._loadError = "";
+        content._startedRequest = request;
+        if (content._candidateImage) {
+            const outdated = content._candidateImage;
+            content._candidateImage = null;
+            outdated.destroy();
+        }
+        if (!request.url)
+            return;
+
+        content._candidateImage = imageComponent.createObject(content, {
+            source: request.url
+        });
+        if (!content._candidateImage)
+            content._loadError = "无法创建图片加载组件";
+        else
+            Qt.callLater(content._finishLoad);
+    }
+
+    // Qt 在 statusChanged 后更新帧数；合并到下一轮再读取完整解码结果。
+    function _finishLoad(): void {
+        const candidate = content._candidateImage;
+        if (!candidate || content._startedRequest !== content._request)
+            return;
+        if (candidate.status !== Image.Ready && candidate.status !== Image.Error)
+            return;
+
+        content._candidateImage = null;
+        const isMultiFrame = candidate.frameCount > 1;
+        const hasSize = candidate.sourceSize.width > 0 && candidate.sourceSize.height > 0;
+        if (candidate.status === Image.Error || !hasSize || isMultiFrame) {
+            content._loadError = isMultiFrame ? "不支持多帧图片" : "图片无法读取或解码";
+            candidate.destroy();
+            return;
+        }
+
+        const previous = content._displayedImage;
+        content._displayedImage = candidate;
+        content._readyRequest = content._startedRequest;
+        if (previous)
+            previous.destroy();
+    }
+
+    Component {
+        id: imageComponent
+
+        Image {
+            id: wallpaper
+
+            readonly property real coverScale: {
+                const size = sourceSize;
+                return Parallax.coverScale(size.width, size.height, content.width, content.height);
+            }
+
+            asynchronous: true
+            autoTransform: true
+            cache: false
+            visible: content._displayedImage === wallpaper
+            width: sourceSize.width * coverScale
+            height: sourceSize.height * coverScale
+            x: -Math.max(0, width - content.width) * content._displayProgress
+            y: (content.height - height) / 2
+
+            onStatusChanged: Qt.callLater(content._finishLoad)
+        }
+    }
+}

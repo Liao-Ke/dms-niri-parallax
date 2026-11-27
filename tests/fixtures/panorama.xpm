@@ -1,0 +1,7 @@
+/* XPM */
+static const char *panorama[] = {
+"8 2 1 1",
+"b c #0000ff",
+"bbbbbbbb",
+"bbbbbbbb"
+};
