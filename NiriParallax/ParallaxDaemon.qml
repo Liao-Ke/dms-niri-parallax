@@ -171,7 +171,6 @@ Item {
                     return progress ?? Parallax.centerProgress;
                 }
                 animate: backgroundWindow.visible
-                overviewBlur: backgroundWindow.visible && SettingsData.blurWallpaperOnOverview && NiriService.inOverview
             }
         }
     }
