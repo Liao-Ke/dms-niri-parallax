@@ -1,0 +1,10 @@
+/* XPM */
+static const char *split[] = {
+"8 4 2 1",
+"r c #ff0000",
+"b c #0000ff",
+"rrrrbbbb",
+"rrrrbbbb",
+"rrrrbbbb",
+"rrrrbbbb"
+};

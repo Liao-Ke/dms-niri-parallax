@@ -1,8 +1,10 @@
 # DMS Niri Parallax
 
-在 niri 上用普通 DMS 后台插件绘制随活动窗口列横移的静态壁纸，不改 DMS 本体。方案继续用 DMS 选图和定时轮换；插件接管所有屏幕时，原生换图转场和壁纸模糊不生效。完整取舍见[功能范围](docs/prd/01-wallpaper-parallax.md#范围)。
+在 niri 上用普通 DMS 后台插件绘制随活动窗口列横移的静态壁纸，不改 DMS 本体。继续用 DMS 选图、定时轮换和概览模糊设置，并复用 DMS 独立模糊背板；主壁纸的原生换图转场不生效。完整取舍见[功能范围](docs/prd/01-wallpaper-parallax.md#范围)。
 
 **当前阶段：首版插件已实现，尚未安装或完成桌面验收。** 插件目录为 [`NiriParallax/`](NiriParallax/plugin.json)；仅支持 niri 和本地静态 `Fill` 壁纸。
+
+概览模糊为本轮新增功能，代码验证结果与桌面验收状态见[功能记录](docs/features/01-wallpaper-parallax.md#概览背景模糊)。
 
 **不要直接在现用桌面开启 `Use external manager`。** 它会关闭所有屏幕的原生壁纸；若插件未能接管，只停用插件不会恢复。先在[隔离环境](docs/arch/01-dms-integration.md#阶段门禁与回滚)记录原设置并演练恢复。
 

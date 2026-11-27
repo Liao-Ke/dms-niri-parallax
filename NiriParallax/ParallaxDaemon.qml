@@ -4,6 +4,7 @@ import QtQuick
 import Quickshell
 import Quickshell.Wayland
 import qs.Common
+import qs.Modules as DmsModules
 import qs.Services
 import "Parallax.js" as Parallax
 
@@ -91,6 +92,14 @@ Item {
         }
     }
 
+    Loader {
+        active: daemon._isNiri && daemon._isExternal && daemon._hasTakenOver
+
+        sourceComponent: DmsModules.BlurredWallpaperBackground {
+            model: daemon._outputs
+        }
+    }
+
     Variants {
         id: wallpaperLayers
 
@@ -162,6 +171,7 @@ Item {
                     return progress ?? Parallax.centerProgress;
                 }
                 animate: backgroundWindow.visible
+                overviewBlur: backgroundWindow.visible && SettingsData.blurWallpaperOnOverview && NiriService.inOverview
             }
         }
     }
