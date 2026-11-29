@@ -1,6 +1,6 @@
 # 仅屏幕滚动时触发视差
 
-**日期：** 2026-11-29 · **状态：** 仓库实现、niri 补丁与不连接桌面的验证已完成；尚未安装或进行桌面验收。
+**日期：** 2026-11-29 · **状态：** 仓库实现、niri 补丁、单屏隔离验收与现用插件安装完成；系统 niri 补丁包受管理员权限限制尚未安装，现用开关保持默认关闭。
 
 ## 目标与范围
 
@@ -8,7 +8,7 @@
 
 灵感来自 niri 的 `focus-follows-mouse max-scroll-amount`：niri 内部已经区分聚焦和滚动。这不是壁纸的百分比阈值，不修改用户的鼠标聚焦规则。关闭开关立即恢复原有活动列行为。
 
-本轮只修改仓库及独立临时源码并做不连接桌面的验证。安装插件、替换现用 niri、重启桌面及隔离桌面验收须另行确认。
+实现阶段仅修改仓库及独立临时源码并做不连接桌面的验证。2026-11-29 用户随后明确授权“进行验收与现用安装”，据此开始准备隔离验收、回退备份和安装包；实际执行状态见[验收与安装](#验收与安装)。不主动结束现用 niri 会话，避免关闭用户窗口。
 
 ## 核心实现与影响
 
@@ -62,4 +62,33 @@ cargo check --locked -p niri
 - 补丁与已测试的统一 diff 逐字节一致；在指定未修改基线上通过 `patch --dry-run --fuzz=0`，子任务另在干净副本应用后逐文件比对通过。
 - 日志位于独立源码的 `.build/layout-tests.log`、`.build/ipc-tests.log`、`.build/ipc-schema-tests.log` 和 `.build/default-check.log`。本次验证设置 `CARGO_HOME`、`CARGO_TARGET_DIR` 指向上述缓存，并设置 `CARGO_PROFILE_DEV_DEBUG=0`、`CARGO_PROFILE_TEST_DEBUG=0` 和 `CARGO_BUILD_JOBS=2`。
 
-**剩余门禁：** 尚未完成真实 niri → DMS → 插件的隔离桌面验收、现用部署或用户视觉确认；不能将离屏测试视为这些步骤已完成。
+**剩余门禁：** 单屏隔离验收与现用插件加载检查结果见下节；系统 niri 补丁安装、重新登录后的现用新模式验证、多屏及用户视觉确认尚未完成。
+
+## 验收与安装
+
+**2026-11-29，28 项隔离检查通过，插件 `0.2.0` 已更新至现用 DMS；系统 niri 安装待用户在本机终端完成。**
+
+- 隔离环境使用 headless Weston → 嵌套 niri → 真实 DMS，独立显示套接字、会话 D-Bus、配置和运行目录，并用挂载命名空间隔离宿主 `/run` 与用户目录。
+- 验收使用 `niri 4109fc7c + scrolling-view patch`、DMS `v2.1.0-379-gb9298fe07`、`dux-qt-base 0.4.73`，单个 `1280 × 800` 输出 `winit`、Mesa 软件渲染。系统 DMS 在本次验收前已更新，实际验收版本以此记录为准。
+- 验收脚本和证据位于仓库忽略目录 `.local-build/acceptance/`，沙箱内映射为短路径 `/test`，避免 Unix 套接字长度限制。早期 `/tmp` 配额不足及两次审批超时均已解除；临时测试壁纸重新生成。没有为测试修改插件源码或 DMS 内嵌界面。
+- **28 项检查全部通过：** 默认关闭保持原行为；屏内 IPC 聚焦命令及虚拟鼠标触发的 `focus-follows-mouse max-scroll-amount="10%"` 不改变滚动序号、取景进度或采样像素；真实横移改变序号并按目标列移动壁纸；可见相邻列和浮动焦点保持取景；设置保存及插件重载后恢复；关闭模式恢复原有活动列行为；退出外部模式后原生壁纸图层及采样像素恢复接管前基线。
+- 新 DMS 使用 `blurredWallpaperLayer` 控制原生独立背板，隔离基线中该开关关闭。回退按接管前真实图层集合验证；插件接管期间仍有一层主壁纸和一层 `dms:blurwallpaper`。不要求回退后额外保留插件背板。
+- 成功记录为 `.local-build/acceptance/evidence/acceptance.json`，包含完整通过项、测试二进制 SHA-256 与插件文件哈希；`runner.log`、`scroll-state.json`、原生前后图层 JSON 和 PNG 截图提供证据。没有跳过失败断言来生成成功记录。
+- 执行期间，另一个操作于 `2026-11-29 13:16:33 +08:00` 将系统包从 `26.04.r458.gc5c36de-1` 更新到 `26.04.r493.g4109fc7-1`。当前运行的 compositor 仍报告 `c5c36de4`；安装目标随之调整到 `4109fc7c`，不以旧基线覆盖新升级。
+- 现有补丁在新基线 `4109fc7cdade18ce9d066fdca80e9e76a6948e83` 上干净应用，仅有上下文行号偏移，没有修改补丁或锁文件。该基线的默认特性布局回归 `309` 项通过，包含 `12` 项滚动专项；IPC 普通及 `json-schema` 模式各 `4` 项单测和 `1` 项文档测试通过。慢测仍未启用。日志位于 `.local-build/niri-package-4109fc7c/`。
+- 默认特性的 release 安装包已构建完成：`.local-build/niri-package-4109fc7c/niri-shorin-fork-git-26.04.r493.g4109fc7-1.1-x86_64.pkg.tar.zst`，SHA-256 为 `2f086149c48eb16f911186c1feea64713a8db920aff3dad94f1f523cc24093c1`。包内保留原有 8 个文件，仅 niri 二进制变化，其他 7 个文件与现装原包完全一致；依赖、provides、conflicts 等元数据保留，agent CLI 可用，动态库解析通过。审核记录见同目录 `package-audit.json`。
+- 原包、插件和设置的持久备份位于 `/home/Lsk/.local/state/dms-niri-parallax-scroll-72h7thux/`，同时存放待安装补丁包、`acceptance/` 验收证据及 `verification.json` 现用检查结果。备份前核对 `4109fc7c` 原包中的 `/usr/bin/niri` 与现装二进制 SHA-256 一致；现用回退包是该目录的 `niri-shorin-fork-git-26.04.r493.g4109fc7-1-x86_64.pkg.tar.zst`。
+- `.local-build/install.py` 在实际写入前校验完整隔离验收成功、验收二进制与包内二进制哈希一致、插件文件一致、现装版本未变化、回退包哈希匹配；检查全部通过。系统包安装两次均被执行环境的 `no-new-privileges` 阻止，`sudo` 未取得 root，系统包没有变化。
+- 随后执行只安装插件的分支：备份后原子替换 `/home/Lsk/.config/dms/plugins/NiriParallax/` 中五个文件并执行 `dms restart`。IPC 报告插件 `loaded`，日志确认后台加载；插件目录哈希与已验收源码一致，版本 `0.2.0`。`HDMI-A-1` 上仍有且仅有一层 `dms-niri-parallax` 主壁纸和一层 `dms:blurwallpaper`，均无键盘焦点；外部模式 `wallpaper: []` 与 `Fill` 保持原值。`scrollOnly` 键仍未设置，因此有效值为 `false`。
+
+### 完成系统安装与回退
+
+以下命令须由用户在本机终端执行；**当前尚未执行成功**。安装后保存工作、重新登录 niri，再在 DMS → 插件 → Niri Parallax 设置中按需开启“仅屏幕滚动时视差”。
+
+```sh
+sudo pacman -U /home/Lsk/.local/state/dms-niri-parallax-scroll-72h7thux/niri-shorin-fork-git-26.04.r493.g4109fc7-1.1-x86_64.pkg.tar.zst
+```
+
+重新登录后用 `niri msg --json version` 确认 compositor 版本包含 `scrolling-view patch`，再用 `niri msg --json windows` 确认平铺窗口带有 `layout.scrolling_view`。只更新磁盘二进制、未重新登录的旧会话仍不支持该模式。
+
+如需撤回系统补丁，先关闭插件新开关，再用同目录 `-1` 原包执行 `sudo pacman -U`，下次重新登录生效。插件回退可从同目录 `NiriParallax/` 恢复后重启 DMS；不要用整个设置备份覆盖后续无关修改。恢复原生壁纸仍按[原生回退步骤](../arch/01-dms-integration.md#回退步骤)操作。
