@@ -1,6 +1,6 @@
 # 仅当前工作区视差
 
-**状态：** 插件 `0.3.0`、配套补丁、离屏验证及 `32` 项单屏隔离桌面验收已完成；安装产物已准备，现用部署状态见下文。
+**状态：** 插件 `0.3.0`、配套补丁、离屏验证及 `32` 项单屏隔离桌面验收已完成；功能已提交、插件已实装，新开关仍默认关闭。niri `1.2` 系统包受权限限制待用户安装，现用 compositor 仍为 `1.1`。
 
 ## 目标与范围
 
@@ -86,4 +86,26 @@ git apply /home/Lsk/Documents/Code/Projects/dms-niri-parallax/patches/niri-4109f
 
 安装预检已确认：现用插件 `0.2.0` 与旧提交一致；现用 CLI 和 compositor 均为 `4109fc7c + scrolling-view patch / pkgrel 1.1`；旧 `1.1` 包的二进制哈希与 `/usr/bin/niri` 一致，可作为本次回退包。插件设置为 `enabled: true, scrollOnly: true`，新键未设置。
 
-系统安装的权限探测在普通与提权执行中均被 `no-new-privileges` 阻止，不能在此运行环境取得 root。插件部署可继续；niri 系统包须交给用户在普通终端安装，随后重新登录图形会话或重启才会替换正在运行的 compositor。实际插件安装、备份和核验结果在执行后更新。
+系统安装的权限探测及实际 `sudo -n pacman -U` 提权执行均被 `no-new-privileges` 阻止，没有取得 root、没有修改系统包。插件已独立完成部署；niri 系统包须在本机普通终端安装，随后重新登录图形会话或重启才会替换正在运行的 compositor。
+
+- **功能提交：** `922af64e3c0c56fc064a930e3714f6e39fd88a30`，使用 `codex-agent <codex@agent.local>` 身份；没有新建分支或推送。
+- **插件安装：** `2026-11-29 20:49 +08:00`，完整六个插件文件部署到 `/home/Lsk/.config/dms/plugins/NiriParallax/`，包括新增 `WallpaperOutput.qml`，逐文件 SHA-256 与验收版本一致。执行 `dms restart` 后 IPC 返回 `loaded`，新日志确认后台加载，无相关运行时错误。
+- **现用核验：** `enabled: true, scrollOnly: true` 保持原值，`currentWorkspaceOnly` 键仍未设置，有效值 `false`；插件设置文件哈希、壁纸路径、输出范围和 `Fill` 保持不变。`HDMI-A-1` 上仍有一层共享主壁纸和一层概览背板，均不占键盘焦点，无工作区专属层。
+- **持久备份：** `/home/Lsk/.local/state/dms-niri-parallax-workspace-1h1k_6cx/`，包括旧插件、原设置、新 `1.2` 包、现用 `1.1` 回退包、隔离验收证据和 `before.json`／`installed.json`。仓库证据入口为 `.local-build/workspace-installation.json`；新 DMS 日志为 `/run/user/1000/quickshell/by-id/o992ryk9pt/log.log`。
+- **新功能现用状态：** 目前只安装了插件，运行中的 niri 尚不提供 `background_namespace`。此时开启新开关会明确提示并保留共享背景；完成下方系统安装及重新登录后才具备真实工作区隔离能力。
+
+### 完成系统安装
+
+以下命令**尚未执行成功**，需要在本机普通终端运行。安装不会自动结束当前图形会话：
+
+```sh
+sudo pacman -U /home/Lsk/.local/state/dms-niri-parallax-workspace-1h1k_6cx/niri-shorin-fork-git-26.04.r493.g4109fc7-1.2-x86_64.pkg.tar.zst
+```
+
+保存工作后重新登录或重启，运行 `niri msg --json version`，CLI 和 compositor 都应包含 `workspace-background patches; pkgrel 1.2`；再开启 DMS 插件设置中的“仅当前工作区视差”。新开关不会由安装程序自动启用。
+
+### 回退
+
+先关闭“仅当前工作区视差”并确认每屏恢复共享。若只回退插件，恢复备份 `NiriParallax/` 中五个原文件并移除新增 `WallpaperOutput.qml`，然后重启 DMS；不要用整个旧设置文件覆盖后续用户修改。旧 `0.2.0` 插件不读取新开关。
+
+需要回退 niri 时，在本机普通终端安装同一备份目录中的 `niri-shorin-fork-git-26.04.r493.g4109fc7-1.1-x86_64.pkg.tar.zst`，保存工作后重新登录。该旧包的二进制在备份前已与现用 `/usr/bin/niri` 校验一致；它保留现有滚动信号能力。
