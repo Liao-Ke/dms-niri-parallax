@@ -122,7 +122,9 @@ TestCase {
         source = source.replace("required property var pluginService",
             "property var pluginService: suite.currentPluginService");
         source = source.replace("DmsModules.BlurredWallpaperBackground {",
-            "QtObject {\n            property var model");
+            "QtObject {\n            readonly property bool blurred: true\n            property var model");
+        source = source.replace("SharpOverviewBackground {",
+            "QtObject {\n            readonly property bool blurred: false\n            property var model");
         const services = {
             SettingsData: "settingsState",
             CompositorService: "compositorState",
@@ -163,11 +165,9 @@ TestCase {
         compare(daemonInstance._overviewBlur, row.enabled);
         compare(backdropLoader.item, null);
         daemonInstance._hasTakenOver = true;
-        tryCompare(backdropLoader, "active", row.enabled);
-        if (row.enabled)
-            tryVerify(() => backdropLoader.item !== null);
-        else
-            compare(backdropLoader.item, null);
+        tryCompare(backdropLoader, "active", true);
+        tryVerify(() => backdropLoader.item !== null);
+        compare(backdropLoader.item.blurred, row.enabled);
     }
 
     function test_overviewSettingArrivesAfterCreationAndIsRemoved() {
@@ -176,10 +176,12 @@ TestCase {
         daemonInstance._hasTakenOver = true;
         tryVerify(() => backdropLoader.item !== null);
         settingsState.pluginSettings = { niriParallax: { overviewBlur: false } };
-        tryCompare(backdropLoader, "active", false);
-        compare(backdropLoader.item, null);
+        tryCompare(daemonInstance, "_overviewBlur", false);
+        compare(backdropLoader.active, true);
+        verify(backdropLoader.item !== null);
+        compare(backdropLoader.item.blurred, false);
         settingsState.pluginSettings = {};
-        tryVerify(() => backdropLoader.item !== null);
+        tryVerify(() => backdropLoader.item !== null && backdropLoader.item.blurred);
         compare(daemonInstance._overviewBlur, true);
     }
 
@@ -191,8 +193,10 @@ TestCase {
         daemonInstance._hasTakenOver = true;
         tryVerify(() => backdropLoader.item !== null);
         currentPluginService = pluginServiceState;
-        tryCompare(backdropLoader, "active", false);
-        compare(backdropLoader.item, null);
+        tryCompare(daemonInstance, "_overviewBlur", false);
+        compare(backdropLoader.active, true);
+        verify(backdropLoader.item !== null);
+        compare(backdropLoader.item.blurred, false);
     }
 
     function test_overviewTogglePreservesScrollBaseline() {
@@ -204,10 +208,12 @@ TestCase {
         tryVerify(() => backdropLoader.item !== null);
         const progress = daemonInstance._outputProgress;
         pluginServiceState.savePluginData("niriParallax", "overviewBlur", false);
-        tryCompare(backdropLoader, "active", false);
-        compare(backdropLoader.item, null);
+        tryCompare(daemonInstance, "_overviewBlur", false);
+        compare(backdropLoader.active, true);
+        verify(backdropLoader.item !== null);
+        compare(backdropLoader.item.blurred, false);
         pluginServiceState.savePluginData("niriParallax", "overviewBlur", true);
-        tryVerify(() => backdropLoader.item !== null);
+        tryVerify(() => backdropLoader.item !== null && backdropLoader.item.blurred);
         compare(daemonInstance._outputProgress, progress);
         compare(daemonInstance._lastScrolls.get(10), { revision: 1, progress: 0.4 });
     }

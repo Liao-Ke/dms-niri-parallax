@@ -90,6 +90,108 @@ TestCase {
         verifyCoverage(wallpaper, 2);
     }
 
+    function test_disabledOverscanSameSizeImageUsesExactFill() {
+        const wallpaper = loadWallpaper({
+            wallpaperPath: fixture("split.xpm"),
+            width: 8,
+            height: 4,
+            overscanEnabled: false,
+            targetProgress: 0
+        });
+        const image = wallpaper._displayedImage;
+        compare(image.width, image.sourceSize.width);
+        compare(image.height, image.sourceSize.height);
+        compare(image.x, 0);
+        compare(image.y, 0);
+        verifyCoverage(wallpaper, 2);
+        image.smooth = false;
+        verify(waitForRendering(wallpaper));
+
+        const pixels = grabImage(wallpaper);
+        compare(pixels.width, 8);
+        compare(pixels.height, 4);
+        for (let pixelY = 0; pixelY < pixels.height; pixelY++) {
+            for (let pixelX = 0; pixelX < pixels.width; pixelX++)
+                compare(pixels.pixel(pixelX, pixelY),
+                    pixelX < 4 ? Qt.rgba(1, 0, 0, 1) : Qt.rgba(0, 0, 1, 1));
+        }
+    }
+
+    function test_disabledOverscanResizeKeepsCenteredFill_data() {
+        return [
+            { tag: "same-ratio", width: 320, height: 160, imageWidth: 320, imageHeight: 160 },
+            { tag: "wide", width: 320, height: 120, imageWidth: 320, imageHeight: 160 },
+            { tag: "square", width: 160, height: 160, imageWidth: 320, imageHeight: 160 },
+            { tag: "portrait", width: 120, height: 180, imageWidth: 360, imageHeight: 180 }
+        ];
+    }
+
+    function test_disabledOverscanResizeKeepsCenteredFill(row) {
+        const wallpaper = loadWallpaper({
+            wallpaperPath: fixture("split.xpm"),
+            overscanEnabled: false,
+            targetProgress: 1
+        });
+        const image = wallpaper._displayedImage;
+        wallpaper.width = row.width;
+        wallpaper.height = row.height;
+
+        compare(wallpaper._displayedImage, image);
+        verifyCoverage(wallpaper, 2);
+        compare(image.width, row.imageWidth);
+        compare(image.height, row.imageHeight);
+        compare(image.x, (row.width - row.imageWidth) / 2);
+        compare(image.y, (row.height - row.imageHeight) / 2);
+        verify(waitForRendering(wallpaper));
+        const pixels = grabImage(wallpaper);
+        for (const edge of [[0, 0], [pixels.width - 1, 0], [0, pixels.height - 1], [pixels.width - 1, pixels.height - 1]])
+            compare(pixels.alpha(edge[0], edge[1]), 255);
+    }
+
+    function test_overscanToggleRestoresFramingWithoutReload() {
+        const wallpaper = loadWallpaper({
+            wallpaperPath: fixture("split.xpm"),
+            targetProgress: 0.8
+        });
+        const image = wallpaper._displayedImage;
+        const request = wallpaper._request;
+        compare(wallpaper.overscanEnabled, true);
+        fuzzyCompare(image.width, 448, 0.00001);
+        fuzzyCompare(image.height, 224, 0.00001);
+        fuzzyCompare(image.x, -38.4, 0.00001);
+        image.smooth = false;
+        verify(waitForRendering(wallpaper));
+        const original = grabImage(wallpaper);
+
+        wallpaper.animate = true;
+        wallpaper.targetProgress = 0;
+        tryVerify(() => wallpaper._displayProgress > 0 && wallpaper._displayProgress < 0.8);
+        wallpaper.overscanEnabled = false;
+        compare(image.width, 400);
+        compare(image.height, 200);
+        compare(image.x, 0);
+        compare(image.y, 0);
+        wallpaper.width = 320;
+        compare(image.x, -40);
+        wallpaper.targetProgress = 0.8;
+        compare(image.x, -40);
+        verifyCoverage(wallpaper, 2);
+        wallpaper.width = 400;
+        verify(waitForRendering(wallpaper));
+        verify(!grabImage(wallpaper).equals(original));
+
+        wallpaper.overscanEnabled = true;
+        tryCompare(wallpaper, "_displayProgress", 0.8);
+        compare(wallpaper._request, request);
+        compare(wallpaper._displayedImage, image);
+        verify(wallpaper.preflightReady);
+        fuzzyCompare(image.width, 448, 0.00001);
+        fuzzyCompare(image.height, 224, 0.00001);
+        fuzzyCompare(image.x, -38.4, 0.00001);
+        verify(waitForRendering(wallpaper));
+        verify(grabImage(wallpaper).equals(original));
+    }
+
     function test_startupWindowDisplaysExistingWallpaperWithoutReselection() {
         const startup = createTemporaryObject(startupWindowComponent, suite);
         verify(startup);
@@ -186,18 +288,28 @@ TestCase {
         tryCompare(wallpaper, "_displayProgress", 0);
     }
 
-    function test_wallpaperStaysSharpWithoutEffectLayer() {
+    function test_wallpaperStaysSharpWithoutEffectLayer_data() {
+        return [
+            { tag: "overscan", overscanEnabled: true },
+            { tag: "no-overscan", overscanEnabled: false }
+        ];
+    }
+
+    function test_wallpaperStaysSharpWithoutEffectLayer(row) {
         const wallpaper = loadWallpaper({
             wallpaperPath: fixture("split.xpm"),
+            overscanEnabled: row.overscanEnabled,
             targetProgress: 0.5
         });
         verify(!wallpaper.layer.enabled);
         compare(wallpaper.layer.effect, null);
+        verify(!wallpaper._displayedImage.layer.enabled);
+        compare(wallpaper._displayedImage.layer.effect, null);
         wallpaper._displayedImage.smooth = false;
         verify(waitForRendering(wallpaper));
         const sharp = grabImage(wallpaper);
-        const leftSample = Math.floor(sharp.width * 0.45);
-        const rightSample = Math.floor(sharp.width * 0.55);
+        const leftSample = Math.floor(sharp.width / 2) - 1;
+        const rightSample = Math.floor(sharp.width / 2);
         const sampleHeight = Math.floor(sharp.height / 2);
         verify(sharp.red(leftSample, sampleHeight) > 240);
         verify(sharp.blue(leftSample, sampleHeight) < 15);
@@ -208,12 +320,14 @@ TestCase {
             compare(sharp.alpha(edge[0], edge[1]), 255);
 
         wallpaper.targetProgress = 0.8;
-        verify(waitForRendering(wallpaper));
+        if (row.overscanEnabled)
+            verify(waitForRendering(wallpaper));
         verify(!wallpaper.layer.enabled);
-        verify(!grabImage(wallpaper).equals(sharp));
+        compare(grabImage(wallpaper).equals(sharp), !row.overscanEnabled);
 
         wallpaper.targetProgress = 0.5;
-        verify(waitForRendering(wallpaper));
+        if (row.overscanEnabled)
+            verify(waitForRendering(wallpaper));
         verify(grabImage(wallpaper).equals(sharp));
     }
 }

@@ -177,12 +177,12 @@ function workspaceBackgroundsAvailable(workspaces) {
         && workspace.background_namespace === "dms-niri-parallax-workspace-" + workspace.id);
 }
 
-// 返回等比铺满需要的缩放倍数；普通图留出视差余量，全景不再放大。
-function coverScale(imageWidth, imageHeight, viewportWidth, viewportHeight) {
+// 返回等比铺满需要的缩放倍数；启用余量时放大普通图，全景不再放大。
+function coverScale(imageWidth, imageHeight, viewportWidth, viewportHeight, overscanEnabled = true) {
     if (imageWidth <= 0 || imageHeight <= 0 || viewportWidth <= 0 || viewportHeight <= 0)
         return 0;
 
     const cover = Math.max(viewportWidth / imageWidth, viewportHeight / imageHeight);
     const isPanorama = imageWidth / imageHeight > viewportWidth / viewportHeight * panoramaRatio;
-    return cover * (isPanorama ? 1 : overscan);
+    return cover * (overscanEnabled && !isPanorama ? overscan : 1);
 }

@@ -39,32 +39,34 @@
 
 ## 概览背景模糊
 
-**日期：** 2026-11-27 · **状态：** 已按用户澄清修正为仅模糊概览背板、主壁纸始终清晰，更新到现用 DMS 并通过单屏加载检查；用户视觉确认和整体验收仍待完成。
+**日期：** 2026-11-27（历史） · **状态：** 当时已部署仅模糊概览背板的版本并完成单屏加载检查；当前模糊开关修正状态见[概览模糊开关](#概览模糊开关)。以下为历史实现、测试和安装记录，不代表本次修正已通过或已安装。
 
-- **目标与修改范围：** [后台入口](../../NiriParallax/ParallaxDaemon.qml)仅在接管后加载 DMS 自带的 `BlurredWallpaperBackground`；[图片组件](../../NiriParallax/WallpaperContent.qml)保持原有清晰视差绘制。删除先前误加的概览状态绑定、`overviewBlur` 属性和 `MultiEffect`，替换对应测试，并同步 PRD、接入方案与 README。
+- **历史目标与修改范围：** [后台入口](../../NiriParallax/ParallaxDaemon.qml)仅在接管后加载 DMS 自带的 `BlurredWallpaperBackground`；[图片组件](../../NiriParallax/WallpaperContent.qml)保持原有清晰视差绘制。当时删除图片组件中误加的概览状态绑定、`overviewBlur` 属性和 `MultiEffect`，替换对应测试，并同步 PRD、接入方案与 README；此处移除的是图片组件属性，并非下节的插件设置键。
 - **核心实现：** 独立背板直接复用 DMS 组件及 `dms:blurwallpaper` 规则，不复制上游源码，不新增监听、进程或 niri 配置。主壁纸不读取概览状态或模糊设置，不分配模糊效果层；退出外部模式或离开 niri 后卸载背板。
 - **影响范围与取舍：** 每屏主壁纸的取景和错误保留策略不变，也没有额外模糊渲染开销；背板加载 DMS 原有模糊资源，按 DMS 的取景和换图策略独立工作，不跟随活动列。优势是工作区壁纸保持清晰、背板复用原有行为；代价是依赖 `qs.Modules` 内部组件，DMS 升级后须重新验证。
 - **阶段验收：** 用户已明确授权“安装到现用 DMS”，并澄清“只有概览的背景模糊，但壁纸不模糊”。仓库修正、回归测试和现用更新完成；用户视觉确认、退出外部模式、按屏换图及缩放仍不视为整体验收完成。
-- **本轮验证：** 先增加“主壁纸无效果层”回归测试，在原实现上观察到 `layer.effect` 非空而失败；移除错误效果后，Qt `6.12.1` 软件离屏和独立 Xvfb/Mesa llvmpipe OpenGL 两套测试各 `34` 项通过、`0` 失败、`0` 跳过，验证双色边缘保持清晰、四角不透明和切列往返恢复像素。`qmllint` 通过图片组件、测试和模拟 DMS 模块下的后台入口检查；`git diff --check` 通过。图形测试使用独立临时环境，不验证真实显卡性能。
-- **背板加载检查：** 另在 Qt `6.12.1` 离屏测试中用非可视 `QtObject` 模拟背板根对象，`4` 项通过，确认 `Loader` 在接管后创建、退出外部模式或离开 niri 后销毁，输出列表变化更新模型且不重复创建。后台入口使用模拟 DMS 模块通过 `qmllint`，屏蔽既有 Quickshell `PanelWindow` 动态类型的不可创建误报。此项验证 Loader 机制与静态绑定，不代表 DMS 真实组件已运行验收。
-- **现用安装：** 两个修正后的 QML 文件已部署到 `/home/Lsk/.config/dms/plugins/NiriParallax/` 并核对 SHA-256；更新前的插件及设置备份位于 `/home/Lsk/.local/state/dms-niri-parallax-sharp-26xvyw51/`，最初安装前的清晰版本备份保留于 `/home/Lsk/.local/state/dms-niri-parallax-overview-pj6hvz8u/`。经 `dms restart` 完整重启清除 Qt 子组件缓存，并将先前误开启的 `blurWallpaperOnOverview` 恢复为安装前的 `false`；独立背板不依赖该开关。
-- **现用检查：** IPC 返回插件 `loaded`、模糊设置 `false`；niri 在 `HDMI-A-1` 上同时报告 `dms-niri-parallax` 与 `dms:blurwallpaper`，均为无键盘焦点的背景层。新实例日志确认背板纹理已冻结，未见本插件加载错误。普通壁纸文件哈希与最初清晰版本一致；概览保持关闭，本次未再次打开现用概览或截图。
+- **历史验证：** 先增加“主壁纸无效果层”回归测试，在原实现上观察到 `layer.effect` 非空而失败；移除错误效果后，Qt `6.12.1` 软件离屏和独立 Xvfb/Mesa llvmpipe OpenGL 两套测试各 `34` 项通过、`0` 失败、`0` 跳过，验证双色边缘保持清晰、四角不透明和切列往返恢复像素。`qmllint` 通过图片组件、测试和模拟 DMS 模块下的后台入口检查；`git diff --check` 通过。图形测试使用独立临时环境，不验证真实显卡性能。
+- **历史背板加载检查：** 另在 Qt `6.12.1` 离屏测试中用非可视 `QtObject` 模拟背板根对象，`4` 项通过，确认 `Loader` 在接管后创建、退出外部模式或离开 niri 后销毁，输出列表变化更新模型且不重复创建。后台入口使用模拟 DMS 模块通过 `qmllint`，屏蔽既有 Quickshell `PanelWindow` 动态类型的不可创建误报。此项验证 Loader 机制与静态绑定，不代表 DMS 真实组件已运行验收。
+- **历史安装与备份：** 当时两个修正后的 QML 文件已部署到 `/home/Lsk/.config/dms/plugins/NiriParallax/` 并核对 SHA-256；更新前的插件及设置备份位于 `/home/Lsk/.local/state/dms-niri-parallax-sharp-26xvyw51/`，最初安装前的清晰版本备份保留于 `/home/Lsk/.local/state/dms-niri-parallax-overview-pj6hvz8u/`。当时经 `dms restart` 完整重启清除 Qt 子组件缓存，并将先前误开启的 `blurWallpaperOnOverview` 恢复为安装前的 `false`；独立背板不依赖该开关。以上均为已有历史备份。
+- **历史单屏检查：** IPC 返回插件 `loaded`、模糊设置 `false`；niri 在 `HDMI-A-1` 上同时报告 `dms-niri-parallax` 与 `dms:blurwallpaper`，均为无键盘焦点的背景层。当时新实例日志确认背板纹理已冻结，未见本插件加载错误。普通壁纸文件哈希与最初清晰版本一致；当时未再次打开现用概览或截图。
 - **已知限制：** 背板要求 niri 已加载 DMS 的 `place-within-backdrop` 规则，本机已核实。DMS 内部组件已在现用单屏实例化；用户视觉确认、多屏、真实显卡性能及静止时重绘情况仍须进一步验证。更新引用组件的属性后，单独重载插件不保证刷新 Qt 子组件缓存，应完整重启 DMS。
 
 ### 概览模糊开关
 
-**日期：** 2026-11-29 · **状态：** 仓库实现、离屏验证、单屏隔离桌面验收及现用安装完成；现用原生设置页已验证开关即时生效与重启后恢复关闭值，最终保持开启。
+**日期：** 2026-11-29 · **状态：修正实现、147 项离屏回归、48 项单屏隔离验收及现用安装完成；现用清晰／模糊概览截图及关闭模糊后的重启恢复检查通过，最终保持开启。**
 
-- **目标与范围：** 在现有插件设置页增加“概览背景模糊”，保存键为 `overviewBlur`，默认 `true`。旧配置无需迁移，只有布尔值 `false` 关闭；移除配置后恢复开启。
-- **核心实现：** 复用 DMS 的 `ToggleSetting`、设置持久化及后台设置同步链路。开关控制现有独立背板的 `Loader`，兼容启动时设置晚到和服务晚到；不改图片组件、视差计算或 niri 配置。
-- **影响与取舍：** 开启沿用现有独立模糊背板；关闭卸载背板及其资源，概览使用 niri 自身的底色。优势是无需新增依赖或效果层；限制是关闭后不提供清晰的全屏概览背景图。工作区壁纸在两种状态下都保持清晰。
-- **验证门禁与授权：** 离屏检查默认开启、保存的关闭值、设置晚到与移除、即时切换、背板创建与销毁及原有视差回归。用户随后明确授权“实装、验收”，据此进行隔离桌面验证、现用备份、安装、重启与原生设置页检查。
-- **验证结果：** Qt `6.12.1` 软件离屏运行完整 `tests/`，`140` 项通过、`0` 失败、`0` 跳过；其中设置回归直接保留当前后台源码的 `Loader`，仅模拟背板对象和桌面服务。另在 `/tmp/dms-overview-settings-9bbljC/` 使用既有固定上游 `PluginSettings`、`ToggleSetting` 与模拟服务，`9` 项集成检查通过，覆盖默认开启、关闭值保存与重建恢复、服务晚到、空格键切换及 `240 / 480 / 960` 宽度布局。`/usr/lib/qt6/bin/qmllint -W 0` 检查设置页及设置回归测试通过；后台使用模拟模块检查通过，仅屏蔽既有 `PanelWindow` 动态类型的 `uncreatable-type` 误报。`git diff --check` 通过。全部使用独立临时目录与离屏平台，不连接现用桌面；模拟检查不能替代真实 DMS 背板的视觉验收。
-- **隔离桌面验收：** bubblewrap 内使用 headless Weston → niri `4109fc7c` 加滚动及工作区补丁（`pkgrel 1.2`）→ DMS `v2.1.0-379-gb9298fe07`、`dux-qt-base 0.4.73`，单个 `1280 × 800` 输出，Mesa 软件渲染。`44` 项检查通过，含默认开启、关闭后只卸载背板、关闭值和开启值分别经完整 DMS 重启恢复、反复切换无重复图层，以及原有工作区、滚动、透明窗口和原生回退回归。已目视核对开启与关闭截图，背景从模糊图切到 niri 底色，工作区图像保持一致；宿主用户目录、桌面套接字及会话总线不可见。证据入口为 `.local-build/overview-acceptance/evidence/acceptance.json`、`12-overview-default-on.png`、`13-overview-off.png`。
-- **验收脚本修正：** 首次重跑修正 DMS 重启时 PID 文件正被删除的读取竞争；随后为测试环境补齐默认 `niri/config.kdl`，消除 DMS 用默认路径验证配置而产生的提示。最终从干净私有运行目录完整通过，没有修改产品源码或去掉失败断言。
-- **现用安装与验收：** 已原子替换 `/home/Lsk/.config/dms/plugins/NiriParallax/` 中的 `ParallaxSettings.qml` 和 `ParallaxDaemon.qml`，其余文件与仓库一致；六个文件的 SHA-256 均与隔离验收版本一致。完整重启 DMS 后 `loaded`，缺省配置下概览模糊开启。随后在原生设置页点击关闭，确认保存 `false`、主壁纸仍在、背板卸载；再次完整重启后，设置页仍关闭且未创建背板。再通过原生开关恢复开启，`HDMI-A-1` 上主壁纸和独立背板各一层，键盘交互均为 `None`，未见本插件运行时错误。壁纸路径、`Fill` 和外部模式保持原值；最终仅新增 `overviewBlur: true`，既有 `scrollOnly: true`、`currentWorkspaceOnly: false` 不变，已关闭本次打开的设置窗口。
-- **备份与回退：** 现用旧插件、插件设置和验收证据保存在 `/home/Lsk/.local/state/dms-niri-parallax-overview-toggle-yidtvai1/`；安装及现用验收记录为 `.local-build/overview-blur-installation.json`。撤回本轮功能时，先在设置页保持概览模糊开启，再从备份恢复上述两个 QML 文件并完整重启 DMS；不要用整份旧设置覆盖其他插件后续的改动。
-- **验收边界：** 现用桌面验证了真实设置页、即时图层增减与 DMS 重启；完整概览像素对比及原生回退在隔离单屏完成。未验收物理多屏热插拔、真实显存峰值或电脑重启。
+- **目标与范围：** “概览背景模糊”的保存键为 `overviewBlur`，默认 `true`；旧配置无需迁移，只有布尔值 `false` 关闭模糊，移除配置后恢复开启。关闭后仍显示同一张壁纸，以居中 `Fill` 呈现边缘清晰的概览背板；重新开启恢复模糊。主壁纸始终清晰，取景、视差及换图行为不变。
+- **已确认修正路线：** 复用 DMS 的 `ToggleSetting`、设置持久化及后台设置同步链路，兼容设置和服务晚到。保留 `ParallaxDaemon` 的背板 `Loader`，接管条件决定其加载生命周期；`sourceComponent` 依据 `overviewBlur` 选择原生 DMS `BlurredWallpaperBackground` 或新增插件 `SharpOverviewBackground.qml`。开关只切换内容，退出接管条件时才释放背板。
+- **清晰背板：** `SharpOverviewBackground.qml` 使用相同的 `dms:blurwallpaper` 命名空间和既有 niri 背板规则，每个输出一个 `PanelWindow`；复用 `WallpaperContent`，设为 `overscanEnabled: false`、`targetProgress: 0.5`，以同图居中 `Fill` 显示，不做视差额外放大或随列移动。本次不修改 DMS 或 niri 本体，不改现用规则。
+- **影响与取舍：** 优势是关闭模糊仍保留概览壁纸，并复用既有背板规则和图片加载能力；代价是清晰背板仍持有每屏图片资源，模糊分支继续依赖 DMS 内部组件。主壁纸保持原有清晰绘制，不承担背板效果。
+- **历史纠正：** 前次实现和验收标准误把关闭模糊当成隐藏背景；用户于 2026-11-29 纠正后完成本次修复。前次 `44` 项隔离检查基于错误语义，不满足修正后的模糊开关需求，不能作为本次验收通过依据。旧证据入口为 `.local-build/overview-acceptance/evidence/acceptance.json`、`12-overview-default-on.png`、`13-overview-off.png`。
+- **历史测试（不计入本次）：** 前次 Qt `6.12.1` 软件离屏运行完整 `tests/`，记录 `140` 项通过；在 `/tmp/dms-overview-settings-9bbljC/` 使用固定上游 `PluginSettings`、`ToggleSetting` 与模拟服务，记录 `9` 项设置集成检查通过。前次还记录了 `qmllint` 和 `git diff --check` 通过。这些均为旧实现的历史结果，不证明本次清晰背板实现、像素显示或新验收标准已通过。
+- **历史安装与备份：** 前次曾将 `ParallaxSettings.qml` 和 `ParallaxDaemon.qml` 部署到 `/home/Lsk/.config/dms/plugins/NiriParallax/`，并在现用原生设置页检查开关及 DMS 重启恢复；当时的检查采用错误语义。旧插件、插件设置和验收证据保存在 `/home/Lsk/.local/state/dms-niri-parallax-overview-toggle-yidtvai1/`，旧安装记录为 `.local-build/overview-blur-installation.json`；这些是历史记录，本次新备份见下文。
+- **本次实现与回归：** 修正 `ParallaxDaemon.qml`、`ParallaxSettings.qml`，新增 `SharpOverviewBackground.qml`，图片组件及缩放函数增加默认保持原行为的 `overscanEnabled`。先在旧实现上运行“关闭仍加载背板”回归，观察到两项失败；修正后 Qt `6.12.1` 软件离屏完整 `tests/` 为 `147` 项通过、`0` 失败、`0` 跳过，覆盖同图清晰像素、尺寸变化、既有视差取景和错误保留。当前完整日志为 `/tmp/dms-clear-overview-full-6Q5nca/results.log`。原生 `PluginSettings`／`ToggleSetting` 与模拟服务的集成检查重新执行，`9` 项通过，覆盖默认值、关闭值保存、服务晚到、键盘和三种布局宽度，目录为 `/tmp/dms-clear-overview-settings-0cF9qZ/`。`qmllint -W 0` 检查通过；后台及背板仅屏蔽既有 Quickshell 动态窗口的 `uncreatable-type` 误报。
+- **本次隔离桌面验收：** 私有 bubblewrap 挂载、进程、网络及会话 D-Bus 内，headless Weston → niri `4109fc7c` 加滚动和工作区补丁（`pkgrel 1.2`）→ DMS `v2.1.0-379-gb9298fe07`、`dux-qt-base 0.4.73`；单个 `1280 × 800` 输出，Mesa 软件渲染。`48` 项检查通过，含同一双色图片关闭后仍存在且边缘为纯红／纯蓝、开启后边缘混色模糊、主壁纸像素不变、换图、故意加载失败保留旧图、`1.25` 倍缩放、完整 DMS 重启恢复清晰／模糊，以及既有视差、工作区和原生回退回归。截图已目视核验；证据为 `.local-build/overview-blur-fix-acceptance/evidence/acceptance.json`、`12-overview-default-on.png`、`13-overview-off.png`。前两次脚本运行分别发现 RGB／RGBA 文本表示差异和预期错误提示阴影遮挡采样点，统一颜色表示并将采样点移出提示区域后完整重跑通过；没有删除功能断言或为此修改产品代码。
+- **本次现用安装与验收：** 沿用本轮“实装、验收”授权，2026-11-29 更新现用四个文件并新增清晰背板组件，七个插件文件 SHA-256 与隔离版本一致。完整重启后 `loaded`，在原生设置页关闭模糊，确认主壁纸和背板仍各一层、无键盘焦点；再完整重启，关闭值及清晰背板均保留。分别打开现用概览截图并目视核对，同一张烟花壁纸在关闭时清晰、恢复开启后模糊，工作区壁纸保持清晰；最终恢复 `overviewBlur: true` 并退出概览、关闭本次设置窗口。原壁纸路径、`Fill`、外部模式、`scrollOnly: true`、`currentWorkspaceOnly: false` 均保持原值，相关日志未见插件运行时错误。现用截图为上述证据目录中的 `live-overview-clear.png`、`live-overview-blurred.png`；安装记录为 `.local-build/overview-blur-fix-installation.json`。
+- **本次备份与回退：** `/home/Lsk/.local/state/dms-niri-parallax-overview-clear-ly8sxjev/` 保存安装前完整插件、插件设置及本次证据。需撤回时，先保持概览模糊开启，从该备份恢复 `Parallax.js`、`WallpaperContent.qml`、`ParallaxSettings.qml`、`ParallaxDaemon.qml`，移除本次新增的 `SharpOverviewBackground.qml`，再完整重启 DMS；不要整份覆盖其他插件后续设置。此回退版本会恢复前次“关闭隐藏背景”的缺陷，应优先保持当前修复。
+- **验收边界：** 单屏真实概览、DMS 重启与隔离错误处理已验证；物理多屏热插拔、真实显存峰值和电脑重启仍未验收。模糊与清晰分支切换会重建背板；清晰分支持有每屏图片，沿用静态 `Fill` 支持边界。
 
 ## 启动时沿用原壁纸
 

@@ -9,6 +9,7 @@ Item {
     required property string wallpaperPath
     required property string fillMode
     property bool isVideoSource: false
+    property bool overscanEnabled: true
     required property real targetProgress
     required property bool animate
 
@@ -29,7 +30,7 @@ Item {
 
     // 只动画化列进度，换图和输出尺寸变化直接按当前进度重新取景。
     Behavior on _displayProgress {
-        enabled: content.animate
+        enabled: content.animate && content.overscanEnabled
         NumberAnimation {
             duration: 350
             easing.type: Easing.OutCubic
@@ -96,7 +97,8 @@ Item {
 
             readonly property real coverScale: {
                 const size = sourceSize;
-                return Parallax.coverScale(size.width, size.height, content.width, content.height);
+                return Parallax.coverScale(size.width, size.height,
+                    content.width, content.height, content.overscanEnabled);
             }
 
             asynchronous: true
@@ -107,7 +109,8 @@ Item {
             visible: content._displayedImage === wallpaper
             width: sourceSize.width * coverScale
             height: sourceSize.height * coverScale
-            x: -Math.max(0, width - content.width) * content._displayProgress
+            x: -Math.max(0, width - content.width)
+                * (content.overscanEnabled ? content._displayProgress : Parallax.centerProgress)
             y: (content.height - height) / 2
 
             onStatusChanged: Qt.callLater(content._finishLoad)

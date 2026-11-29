@@ -21,7 +21,7 @@ PluginSettings {
     ToggleSetting {
         settingKey: "overviewBlur"
         label: qsTr("概览背景模糊")
-        description: qsTr("开启时显示独立模糊背板；关闭后使用 niri 概览底色。工作区壁纸始终清晰。")
+        description: qsTr("仅切换概览背景图的模糊效果；关闭后仍显示清晰背景图。工作区壁纸始终清晰。")
         defaultValue: true
     }
 }

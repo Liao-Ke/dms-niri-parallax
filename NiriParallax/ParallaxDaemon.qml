@@ -184,9 +184,21 @@ Item {
 
     Loader {
         active: daemon._isNiri && daemon._isExternal && daemon._hasTakenOver
-            && daemon._overviewBlur
+        sourceComponent: daemon._overviewBlur ? blurredOverviewBackground : sharpOverviewBackground
+    }
 
-        sourceComponent: DmsModules.BlurredWallpaperBackground {
+    Component {
+        id: blurredOverviewBackground
+
+        DmsModules.BlurredWallpaperBackground {
+            model: daemon._outputs
+        }
+    }
+
+    Component {
+        id: sharpOverviewBackground
+
+        SharpOverviewBackground {
             model: daemon._outputs
         }
     }
