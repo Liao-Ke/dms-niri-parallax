@@ -19,11 +19,18 @@ Item {
     readonly property var _outputs: _isNiri ? ShellLayout.realScreens : []
     readonly property string _noticeCategory: "dms-niri-parallax"
     readonly property string _scrollNoticeCategory: "dms-niri-parallax-scroll"
+    readonly property string _workspaceNoticeCategory: "dms-niri-parallax-workspace"
     readonly property var _lastColumns: new Map()
     readonly property var _lastScrolls: new Map()
+    readonly property var _workspaces: _isNiri ? NiriService.allWorkspaces : []
+    readonly property bool _workspaceMode: _currentWorkspaceOnly
+        && Parallax.workspaceBackgroundsAvailable(_workspaces)
     property var _outputProgress: new Map()
+    property var _workspaceProgress: new Map()
     property bool _scrollOnly: false
+    property bool _currentWorkspaceOnly: false
     property bool _announcedScrollUnavailable: false
+    property bool _announcedWorkspaceUnavailable: false
     property bool _hasTakenOver: false
     property bool _announcedReady: false
     property string _announcedProblems: ""
@@ -45,6 +52,12 @@ Item {
         daemon._lastScrolls.clear();
         Qt.callLater(daemon._updateProgress);
     }
+    on_WorkspaceModeChanged: {
+        if (daemon._workspaceMode)
+            daemon._workspaceProgress = new Map();
+        Qt.callLater(daemon._updateProgress);
+    }
+    on_CurrentWorkspaceOnlyChanged: Qt.callLater(daemon._updateProgress)
     Component.onCompleted: {
         daemon._loadSettings();
         Qt.callLater(daemon._updateProgress);
@@ -86,15 +99,33 @@ Item {
     function _loadSettings(): void {
         daemon._scrollOnly = daemon.pluginService?.loadPluginData(
             daemon.pluginId, "scrollOnly", false) === true;
+        daemon._currentWorkspaceOnly = daemon.pluginService?.loadPluginData(
+            daemon.pluginId, "currentWorkspaceOnly", false) === true;
     }
 
     // 工作区焦点和窗口布局来自不同事件，合并本轮更新再计算每屏进度。
     function _updateProgress(): void {
-        const workspaces = daemon._isNiri ? NiriService.allWorkspaces : [];
+        const workspaces = daemon._workspaces;
         const windows = daemon._isNiri ? NiriService.windows : [];
+        const workspaceProgress = daemon._workspaceMode ? new Map(daemon._workspaceProgress) : null;
         daemon._outputProgress = Parallax.progressByOutput(
             workspaces, windows, daemon._lastColumns,
-            daemon._scrollOnly ? daemon._lastScrolls : null);
+            daemon._scrollOnly ? daemon._lastScrolls : null, workspaceProgress);
+        if (workspaceProgress)
+            daemon._workspaceProgress = workspaceProgress;
+        else
+            daemon._clearWorkspaceProgress();
+
+        const workspaceUnavailable = daemon._currentWorkspaceOnly
+            && workspaces.length > 0 && !daemon._workspaceMode;
+        if (workspaceUnavailable && !daemon._announcedWorkspaceUnavailable) {
+            ToastService.showError("Niri Parallax 缺少工作区背景接口",
+                "当前继续共用每屏背景。安装配套 niri 工作区背景补丁后才能启用独立取景。",
+                "", daemon._workspaceNoticeCategory);
+        } else if (!workspaceUnavailable && daemon._announcedWorkspaceUnavailable) {
+            ToastService.dismissCategory(daemon._workspaceNoticeCategory);
+        }
+        daemon._announcedWorkspaceUnavailable = workspaceUnavailable;
 
         // 旧 niri 缺少信号时保持取景并提示，不能把焦点变化当作滚动。
         const unavailable = daemon._scrollOnly && workspaces.some(workspace => {
@@ -109,6 +140,12 @@ Item {
             ToastService.dismissCategory(daemon._scrollNoticeCategory);
         }
         daemon._announcedScrollUnavailable = unavailable;
+    }
+
+    function _clearWorkspaceProgress(): void {
+        if (!daemon._workspaceMode && daemon._workspaceProgress.size > 0
+                && !Array.from(wallpaperLayers.instances).some(output => output.activeWorkspaceOnly))
+            daemon._workspaceProgress = new Map();
     }
 
     // 首次接管必须全屏通过；接管后保留能显示的旧图，不写任何 DMS 设置。
@@ -154,29 +191,56 @@ Item {
         id: wallpaperLayers
 
         model: daemon._outputs
-        onInstancesChanged: Qt.callLater(daemon._checkOutputs)
+        onInstancesChanged: {
+            Qt.callLater(daemon._checkOutputs);
+            Qt.callLater(daemon._clearWorkspaceProgress);
+        }
+
+        WallpaperOutput {
+            id: output
+
+            workspaces: daemon._workspaces.filter(workspace => workspace.output === output.outputName)
+            currentWorkspaceOnly: daemon._workspaceMode
+            workspaceProgress: daemon._workspaceProgress
+            sharedProgress: daemon._outputProgress.get(outputName) ?? Parallax.centerProgress
+            drawAllowed: daemon._isExternal && daemon._hasTakenOver && daemon._outputs.includes(modelData)
+            wallpaperPath: outputName ? SessionData.getMonitorWallpaper(outputName) || "" : ""
+            fillMode: outputName ? SessionData.getMonitorWallpaperFillMode(outputName) : ""
+            isVideoSource: VideoWallpaperService.isVideo(wallpaperPath)
+            layerComponent: backgroundLayer
+
+            onPreflightReadyChanged: Qt.callLater(daemon._checkOutputs)
+            onPreflightErrorChanged: Qt.callLater(daemon._checkOutputs)
+            onActiveWorkspaceOnlyChanged: Qt.callLater(daemon._clearWorkspaceProgress)
+        }
+    }
+
+    Component {
+        id: backgroundLayer
 
         PanelWindow {
             id: backgroundWindow
 
-            required property ShellScreen modelData
-            readonly property string outputName: modelData?.name ?? ""
+            required property WallpaperOutput wallpaperOutput
+            required property var workspaceId
+            required property string layerNamespace
             readonly property bool preflightReady: wallpaper.preflightReady && !_surfaceFailed
             readonly property string preflightError: {
                 return _surfaceFailed ? "背景图层被关闭或无法绘制" : wallpaper.preflightError;
             }
             readonly property bool _shouldDraw: {
-                const canDraw = daemon._isExternal && daemon._hasTakenOver && wallpaper.hasWallpaper;
-                return canDraw && daemon._outputs.includes(modelData);
+                const scoped = backgroundWindow.workspaceId !== null;
+                return wallpaperOutput.drawAllowed && wallpaper.hasWallpaper
+                    && wallpaperOutput.activeWorkspaceOnly === scoped;
             }
             property bool _surfaceFailed: false
 
-            screen: modelData
+            screen: wallpaperOutput.modelData
             visible: _shouldDraw && !_surfaceFailed
             color: SettingsData.effectiveWallpaperBackgroundColor
 
             WlrLayershell.layer: WlrLayer.Background
-            WlrLayershell.namespace: "dms-niri-parallax"
+            WlrLayershell.namespace: layerNamespace
             WlrLayershell.exclusionMode: ExclusionMode.Ignore
             WlrLayershell.keyboardFocus: WlrKeyboardFocus.None
 
@@ -188,8 +252,6 @@ Item {
             // 单独的空掩码让指针输入穿透，不依赖 niri 图层规则。
             mask: Region {}
 
-            onPreflightReadyChanged: Qt.callLater(daemon._checkOutputs)
-            onPreflightErrorChanged: Qt.callLater(daemon._checkOutputs)
             onClosed: Qt.callLater(backgroundWindow._markSurfaceFailed)
             onResourcesLost: Qt.callLater(backgroundWindow._markSurfaceFailed)
             on_ShouldDrawChanged: {
@@ -207,18 +269,13 @@ Item {
                 id: wallpaper
 
                 anchors.fill: parent
-                wallpaperPath: {
-                    const output = backgroundWindow.outputName;
-                    return output ? SessionData.getMonitorWallpaper(output) || "" : "";
-                }
-                fillMode: {
-                    const output = backgroundWindow.outputName;
-                    return output ? SessionData.getMonitorWallpaperFillMode(output) : "";
-                }
-                isVideoSource: VideoWallpaperService.isVideo(wallpaper.wallpaperPath)
+                wallpaperPath: backgroundWindow.wallpaperOutput.wallpaperPath
+                fillMode: backgroundWindow.wallpaperOutput.fillMode
+                isVideoSource: backgroundWindow.wallpaperOutput.isVideoSource
                 targetProgress: {
-                    const progress = daemon._outputProgress.get(backgroundWindow.outputName);
-                    return progress ?? Parallax.centerProgress;
+                    const output = backgroundWindow.wallpaperOutput;
+                    return backgroundWindow.workspaceId === null ? output.sharedProgress
+                        : output.workspaceProgress?.get(backgroundWindow.workspaceId) ?? Parallax.centerProgress;
                 }
                 animate: backgroundWindow.visible
             }

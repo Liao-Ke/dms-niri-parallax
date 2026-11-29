@@ -222,4 +222,101 @@ TestCase {
         setFocus(13);
         tryVerify(() => daemonInstance._outputProgress.get("DP-1") === 0.4);
     }
+
+    function enableWorkspaceCapability() {
+        niriState.allWorkspaces = niriState.allWorkspaces.map(workspace =>
+            Object.assign({}, workspace, {
+                background_namespace: "dms-niri-parallax-workspace-" + workspace.id
+            }));
+    }
+
+    function test_workspaceSettingArrivesAfterCreationAndIsRemoved() {
+        enableWorkspaceCapability();
+        createDaemon();
+        compare(daemonInstance._currentWorkspaceOnly, false);
+        compare(daemonInstance._workspaceProgress.size, 0);
+        settingsState.pluginSettings = { niriParallax: { currentWorkspaceOnly: true } };
+        tryCompare(daemonInstance, "_workspaceMode", true);
+        tryVerify(() => daemonInstance._workspaceProgress.has(10));
+        compare(daemonInstance._workspaceProgress.get(10), 0);
+        settingsState.pluginSettings = {};
+        tryCompare(daemonInstance, "_currentWorkspaceOnly", false);
+        tryVerify(() => daemonInstance._workspaceProgress.size === 0);
+        compare(toastState.errors, 0);
+    }
+
+    function test_savedWorkspaceSettingBeforeCreation() {
+        enableWorkspaceCapability();
+        settingsState.pluginSettings = { niriParallax: { currentWorkspaceOnly: true } };
+        createDaemon();
+        compare(daemonInstance._workspaceMode, true);
+        tryVerify(() => daemonInstance._workspaceProgress.has(10));
+        compare(toastState.errors, 0);
+    }
+
+    function test_workspaceGateRequiresExplicitTrue_data() {
+        return test_onlyExplicitTrueEnablesGate_data();
+    }
+
+    function test_workspaceGateRequiresExplicitTrue(row) {
+        enableWorkspaceCapability();
+        settingsState.pluginSettings = { niriParallax: { currentWorkspaceOnly: row.value } };
+        createDaemon();
+        compare(daemonInstance._currentWorkspaceOnly, false);
+        compare(daemonInstance._workspaceMode, false);
+        compare(daemonInstance._workspaceProgress.size, 0);
+        compare(toastState.errors, 0);
+    }
+
+    function test_oldNiriKeepsSharedAndWarnsOnlyOnce() {
+        settingsState.pluginSettings = { niriParallax: { currentWorkspaceOnly: true } };
+        createDaemon();
+        compare(daemonInstance._workspaceMode, false);
+        compare(daemonInstance._workspaceProgress.size, 0);
+        compare(toastState.errors, 1);
+        setFocus(12);
+        tryVerify(() => daemonInstance._outputProgress.get("DP-1") === 0.2);
+        compare(toastState.errors, 1);
+        enableWorkspaceCapability();
+        tryCompare(daemonInstance, "_workspaceMode", true);
+        tryVerify(() => daemonInstance._workspaceProgress.get(10) === 0.2);
+        tryCompare(daemonInstance, "_announcedWorkspaceUnavailable", false);
+    }
+
+    function test_workspaceTogglePreservesScrollBaseline() {
+        enableWorkspaceCapability();
+        settingsState.pluginSettings = { niriParallax: { scrollOnly: true } };
+        createDaemon();
+        niriState.allWorkspaces = niriState.allWorkspaces.map(workspace =>
+            Object.assign({}, workspace, { active_window_id: 12 }));
+        tryVerify(() => daemonInstance._lastColumns.get(10) === 5);
+        compare(daemonInstance._outputProgress.get("DP-1"), 0);
+        pluginServiceState.savePluginData("niriParallax", "currentWorkspaceOnly", true);
+        tryCompare(daemonInstance, "_workspaceMode", true);
+        tryVerify(() => daemonInstance._workspaceProgress.has(10));
+        compare(daemonInstance._workspaceProgress.get(10), 0);
+        setWindows(1, 9);
+        tryVerify(() => daemonInstance._workspaceProgress.get(10) === 0.4);
+        pluginServiceState.savePluginData("niriParallax", "currentWorkspaceOnly", false);
+        tryCompare(daemonInstance, "_workspaceMode", false);
+        tryVerify(() => daemonInstance._workspaceProgress.size === 0);
+        compare(daemonInstance._lastScrolls.get(10), { revision: 1, progress: 0.4 });
+        compare(toastState.errors, 0);
+    }
+
+    function test_capabilityRemovalFallsBackWithoutResettingScroll() {
+        enableWorkspaceCapability();
+        settingsState.pluginSettings = {
+            niriParallax: { scrollOnly: true, currentWorkspaceOnly: true }
+        };
+        createDaemon();
+        setWindows(1, 9);
+        tryVerify(() => daemonInstance._workspaceProgress.get(10) === 0.4);
+        setFocus(12);
+        tryCompare(daemonInstance, "_workspaceMode", false);
+        tryVerify(() => daemonInstance._workspaceProgress.size === 0);
+        compare(daemonInstance._outputProgress.get("DP-1"), 0.4);
+        compare(daemonInstance._lastScrolls.get(10), { revision: 1, progress: 0.4 });
+        compare(toastState.errors, 1);
+    }
 }

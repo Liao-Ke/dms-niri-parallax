@@ -1,0 +1,1227 @@
+diff --git a/niri-ipc/src/lib.rs b/niri-ipc/src/lib.rs
+--- a/niri-ipc/src/lib.rs
++++ b/niri-ipc/src/lib.rs
+@@ -1612,6 +1612,9 @@
+     pub is_focused: bool,
+     /// Id of the active window on this workspace, if any.
+     pub active_window_id: Option<u64>,
++    /// 此工作区专用的 Background layer namespace；旧版服务端不提供此字段。
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub background_namespace: Option<String>,
+ }
+ 
+ /// Configured keyboard layouts.
+@@ -2271,6 +2274,75 @@
+     use super::*;
+ 
+     #[test]
++    fn workspace_background_namespace_serde_compatibility() {
++        use crate::state::{EventStreamStatePart as _, WorkspacesState};
++
++        let legacy = serde_json::json!({
++            "id": 42,
++            "idx": 1,
++            "name": null,
++            "output": "DP-1",
++            "is_urgent": false,
++            "is_active": true,
++            "is_focused": true,
++            "active_window_id": null
++        });
++        let mut workspace: Workspace = serde_json::from_value(legacy.clone()).unwrap();
++        assert_eq!(workspace.background_namespace, None);
++        assert_eq!(serde_json::to_value(&workspace).unwrap(), legacy);
++
++        workspace.background_namespace = Some("dms-niri-parallax-workspace-42".into());
++        let encoded = serde_json::to_value(&workspace).unwrap();
++        assert_eq!(
++            serde_json::from_value::<Workspace>(encoded.clone()).unwrap(),
++            workspace
++        );
++        assert_eq!(
++            encoded["background_namespace"],
++            "dms-niri-parallax-workspace-42"
++        );
++
++        let event = Event::WorkspacesChanged {
++            workspaces: vec![workspace],
++        };
++        let mut state = WorkspacesState::default();
++        state.apply(event.clone());
++        state.apply(Event::WorkspaceActivated {
++            id: 42,
++            focused: true,
++        });
++        state.apply(Event::WorkspaceActiveWindowChanged {
++            workspace_id: 42,
++            active_window_id: Some(9),
++        });
++        assert_eq!(
++            state.workspaces[&42].background_namespace.as_deref(),
++            Some("dms-niri-parallax-workspace-42")
++        );
++        let mut replicated = WorkspacesState::default();
++        for event in state.replicate() {
++            replicated.apply(event);
++        }
++        assert_eq!(replicated.workspaces, state.workspaces);
++        state.apply(Event::WorkspacesChanged { workspaces: vec![] });
++        assert!(state.workspaces.is_empty());
++        let decoded: Event = serde_json::from_value(serde_json::to_value(&event).unwrap()).unwrap();
++        assert_eq!(
++            serde_json::to_value(decoded).unwrap(),
++            serde_json::to_value(event).unwrap()
++        );
++
++        let mut null = legacy;
++        null["background_namespace"] = serde_json::Value::Null;
++        assert_eq!(
++            serde_json::from_value::<Workspace>(null)
++                .unwrap()
++                .background_namespace,
++            None
++        );
++    }
++
++    #[test]
+     fn window_layout_scrolling_view_serde_compatibility() {
+         #[derive(Serialize, Deserialize, Debug, PartialEq)]
+         struct LegacyWindowLayout {
+diff --git a/src/ipc/server.rs b/src/ipc/server.rs
+--- a/src/ipc/server.rs
++++ b/src/ipc/server.rs
+@@ -736,6 +736,7 @@
+                         is_active: mon.is_some_and(|mon| mon.active_workspace_idx() == ws_idx),
+                         is_focused: Some(id) == focused_ws_id,
+                         active_window_id: ipc_active_window_id(ws),
++                        background_namespace: Some(format!("dms-niri-parallax-workspace-{id}")),
+                     }
+                 })
+                 .collect();
+diff --git a/src/layer/mapped.rs b/src/layer/mapped.rs
+--- a/src/layer/mapped.rs
++++ b/src/layer/mapped.rs
+@@ -158,6 +158,13 @@
+     }
+ 
+     pub fn place_within_backdrop(&self) -> bool {
++        if self.surface.layer() == Layer::Background
++            && super::WorkspaceBackground::from_namespace(self.surface.namespace())
++                != super::WorkspaceBackground::Shared
++        {
++            return false;
++        }
++
+         if !self.rules.place_within_backdrop {
+             return false;
+         }
+diff --git a/src/layer/mod.rs b/src/layer/mod.rs
+--- a/src/layer/mod.rs
++++ b/src/layer/mod.rs
+@@ -6,6 +6,36 @@
+ 
+ pub mod mapped;
+ pub use mapped::MappedLayer;
++
++#[derive(Debug, Clone, Copy, PartialEq, Eq)]
++pub(crate) enum WorkspaceBackground {
++    Shared,
++    Workspace(u64),
++    Invalid,
++}
++
++impl WorkspaceBackground {
++    pub(crate) fn from_namespace(namespace: &str) -> Self {
++        let Some(suffix) = namespace.strip_prefix("dms-niri-parallax-workspace-") else {
++            return Self::Shared;
++        };
++        if suffix.is_empty()
++            || !suffix.bytes().all(|byte| byte.is_ascii_digit())
++            || (suffix.len() > 1 && suffix.starts_with('0'))
++        {
++            return Self::Invalid;
++        }
++        suffix.parse().map(Self::Workspace).unwrap_or(Self::Invalid)
++    }
++
++    pub(crate) fn visible_on(self, workspace: Option<u64>, for_backdrop: bool) -> bool {
++        match self {
++            Self::Shared => true,
++            Self::Workspace(id) => !for_backdrop && workspace == Some(id),
++            Self::Invalid => false,
++        }
++    }
++}
+ 
+ /// Rules fully resolved for a layer-shell surface.
+ #[derive(Debug, Default, PartialEq)]
+@@ -110,3 +140,64 @@
+ 
+     true
+ }
++
++#[cfg(test)]
++mod workspace_background_tests {
++    use super::WorkspaceBackground;
++
++    #[test]
++    fn shared_background_keeps_all_render_paths() {
++        for namespace in ["", "wallpaper", "dms-niri-parallax"] {
++            let scope = WorkspaceBackground::from_namespace(namespace);
++            assert_eq!(scope, WorkspaceBackground::Shared);
++            for workspace in [None, Some(1), Some(2)] {
++                assert!(scope.visible_on(workspace, false));
++                assert!(scope.visible_on(workspace, true));
++            }
++        }
++    }
++
++    #[test]
++    fn scoped_background_requires_matching_workspace_and_excludes_backdrop() {
++        let scope = WorkspaceBackground::from_namespace("dms-niri-parallax-workspace-42");
++        assert_eq!(scope, WorkspaceBackground::Workspace(42));
++        assert!(scope.visible_on(Some(42), false));
++        assert!(!scope.visible_on(Some(43), false));
++        assert!(!scope.visible_on(None, false));
++        assert!(!scope.visible_on(Some(42), true));
++        assert!(!scope.visible_on(None, true));
++    }
++
++    #[test]
++    fn malformed_reserved_background_never_becomes_shared() {
++        for suffix in [
++            "",
++            "-1",
++            "+1",
++            "01",
++            "1 ",
++            "1-other",
++            "18446744073709551616",
++        ] {
++            let namespace = format!("dms-niri-parallax-workspace-{suffix}");
++            let scope = WorkspaceBackground::from_namespace(&namespace);
++            assert_eq!(scope, WorkspaceBackground::Invalid);
++            for workspace in [None, Some(0), Some(1), Some(42)] {
++                assert!(!scope.visible_on(workspace, false));
++                assert!(!scope.visible_on(workspace, true));
++            }
++        }
++    }
++
++    #[test]
++    fn workspace_ids_are_not_workspace_indices() {
++        assert_eq!(
++            WorkspaceBackground::from_namespace("dms-niri-parallax-workspace-0"),
++            WorkspaceBackground::Workspace(0)
++        );
++        assert_eq!(
++            WorkspaceBackground::from_namespace("dms-niri-parallax-workspace-18446744073709551615"),
++            WorkspaceBackground::Workspace(u64::MAX)
++        );
++    }
++}
+diff --git a/src/niri.rs b/src/niri.rs
+--- a/src/niri.rs
++++ b/src/niri.rs
+@@ -153,7 +153,7 @@
+ };
+ use crate::ipc::server::IpcServer;
+ use crate::layer::mapped::LayerSurfaceRenderElement;
+-use crate::layer::MappedLayer;
++use crate::layer::{MappedLayer, WorkspaceBackground};
+ use crate::layout::tile::TileRenderElement;
+ use crate::layout::workspace::{Workspace, WorkspaceId};
+ use crate::layout::{
+@@ -4376,7 +4376,13 @@
+ 
+                     // Background and bottom layers move together with the workspaces.
+                     let mon = self.layout.monitor_for_output(output)?;
+-                    let (_, geo) = mon.workspace_under(pos_within_output)?;
++                    let (workspace, geo) = mon.workspace_under(pos_within_output)?;
++                    if layer == Layer::Background
++                        && !WorkspaceBackground::from_namespace(layer_surface.namespace())
++                            .visible_on(Some(workspace.id().get()), false)
++                    {
++                        return None;
++                    }
+                     layer_pos_within_output += geo.loc;
+ 
+                     let surface_type = WindowSurfaceType::POPUP | WindowSurfaceType::SUBSURFACE;
+@@ -4547,7 +4553,13 @@
+                     // Background and bottom layers move together with the workspaces.
+                     if matches!(layer, Layer::Background | Layer::Bottom) {
+                         let mon = self.layout.monitor_for_output(output)?;
+-                        let (_, geo) = mon.workspace_under(pos_within_output)?;
++                        let (workspace, geo) = mon.workspace_under(pos_within_output)?;
++                        if layer == Layer::Background
++                            && !WorkspaceBackground::from_namespace(layer_surface.namespace())
++                                .visible_on(Some(workspace.id().get()), false)
++                        {
++                            return None;
++                        }
+                         layer_pos_within_output += geo.loc;
+                         // Don't need to deal with zoom here because in the overview background and
+                         // bottom layers don't receive input.
+@@ -5844,11 +5856,33 @@
+                 let mon = self.layout.monitor_for_output(out).unwrap();
+                 for (ws, geo) in mon.workspaces_with_render_geo() {
+                     let bg_color = ws.render_background().color();
+-                    state.xray.workspaces.push((geo, bg_color));
++                    state.xray.workspaces.push((ws.id().get(), geo, bg_color));
+                 }
++                let layer_map = layer_map_for_output(out);
++                let scoped_workspaces =
++                    layer_map
++                        .layers_on(Layer::Background)
++                        .filter_map(|surface| {
++                            self.mapped_layer_surfaces.get(surface)?;
++                            layer_map.layer_geometry(surface)?;
++                            match WorkspaceBackground::from_namespace(surface.namespace()) {
++                                WorkspaceBackground::Workspace(id)
++                                    if state
++                                        .xray
++                                        .workspaces
++                                        .iter()
++                                        .any(|(workspace, _, _)| *workspace == id) =>
++                                {
++                                    Some(id)
++                                }
++                                _ => None,
++                            }
++                        });
++                let scoped_workspaces = scoped_workspaces.collect::<HashSet<_>>();
++                state.xray.sync_workspace_backgrounds(scoped_workspaces);
+                 state.xray.backdrop_color = state.backdrop_buffer.color();
+                 let blur_options = BlurOptions::from(self.config.borrow().blur);
+-                for buf in &state.xray.background {
++                for buf in state.xray.background_buffers() {
+                     let mut buffer = buf.borrow_mut();
+                     buffer.update_size(size, scale);
+                     buffer.update_blur_options(blur_options);
+@@ -5859,7 +5893,6 @@
+                     buffer.update_blur_options(blur_options);
+                 }
+ 
+-                let layer_map = layer_map_for_output(out);
+                 for surface in layer_map.layers_on(Layer::Background) {
+                     let Some(mapped) = self.mapped_layer_surfaces.get_mut(surface) else {
+                         continue;
+@@ -6264,9 +6297,11 @@
+         // into different functions).
+         macro_rules! push_popups_from_layer {
+             ($layer:expr, $ns:expr, $xray_pos:expr, $backdrop:expr, $push:expr) => {{
++                let ns: Option<usize> = $ns;
+                 self.render_layer_popups(
+                     ctx.r(),
+-                    $ns,
++                    ns,
++                    ns.map(|ns| ns as u64),
+                     &layer_map,
+                     $layer,
+                     $xray_pos,
+@@ -6290,9 +6325,11 @@
+         }
+         macro_rules! push_normal_from_layer {
+             ($layer:expr, $ns:expr, $xray_pos:expr, $backdrop:expr, $push:expr) => {{
++                let ns: Option<usize> = $ns;
+                 self.render_layer_normal(
+                     ctx.r(),
+-                    $ns,
++                    ns,
++                    ns.map(|ns| ns as u64),
+                     &layer_map,
+                     $layer,
+                     $xray_pos,
+@@ -6333,9 +6370,28 @@
+             push_normal_from_layer!(Layer::Top);
+ 
+             push_popups_from_layer!(Layer::Bottom);
+-            push_popups_from_layer!(Layer::Background);
++            let workspace = Some(mon.active_workspace_ref().id().get());
++            self.render_layer_popups(
++                ctx.r(),
++                None,
++                workspace,
++                &layer_map,
++                Layer::Background,
++                XrayPos::default(),
++                false,
++                &mut |elem| push(elem.into()),
++            );
+             push_normal_from_layer!(Layer::Bottom);
+-            push_normal_from_layer!(Layer::Background);
++            self.render_layer_normal(
++                ctx.r(),
++                None,
++                workspace,
++                &layer_map,
++                Layer::Background,
++                XrayPos::default(),
++                false,
++                &mut |elem| push(elem.into()),
++            );
+ 
+             // We don't expect more than one workspace when render_above_top_layer().
+             if let Some((ws, _geo)) = mon.workspaces_with_render_geo().next() {
+@@ -6419,13 +6475,18 @@
+         // Perhaps in the future when offscreen rendering becomes on-demand, this optimization will
+         // be possible.
+ 
+-        let mut buffer = xray.background[ctx.target as usize].borrow_mut();
+-        {
++        for (workspace, buffers) in std::iter::once((None, &xray.background)).chain(
++            xray.workspace_backgrounds
++                .iter()
++                .map(|(workspace, buffers)| (Some(*workspace), buffers)),
++        ) {
++            let mut buffer = buffers[ctx.target as usize].borrow_mut();
+             let elements = buffer.elements();
+             elements.clear();
+             self.render_layer_normal(
+                 ctx.r(),
+-                None,
++                workspace.map(|workspace| workspace as usize),
++                workspace,
+                 &layer_map,
+                 Layer::Background,
+                 XrayPos::default(),
+@@ -6442,6 +6503,7 @@
+             elements.clear();
+             self.render_layer_normal(
+                 ctx.r(),
++                None,
+                 None,
+                 &layer_map,
+                 Layer::Background,
+@@ -6460,7 +6522,7 @@
+ 
+         // Clear the xray elements for all render targets after all rendering that could use them
+         // did so.
+-        for buf in &xray.background {
++        for buf in xray.background_buffers() {
+             buf.borrow_mut().elements().clear();
+         }
+         for buf in &xray.backdrop {
+@@ -6489,17 +6551,26 @@
+         layer: Layer,
+         for_backdrop: bool,
+     ) -> impl Iterator<Item = (&'a MappedLayer, Rectangle<i32, Logical>)> {
+-        // LayerMap returns layers in reverse stacking order.
+-        layer_map.layers_on(layer).rev().filter_map(move |surface| {
+-            let mapped = self.mapped_layer_surfaces.get(surface)?;
+-
+-            if for_backdrop != mapped.place_within_backdrop() {
+-                return None;
+-            }
+-
+-            let geo = layer_map.layer_geometry(surface)?;
+-            Some((mapped, geo))
+-        })
++        // Background 的专属层始终在共享层之上；两组内部保留原始堆叠次序。
++        std::iter::once(true)
++            .filter(move |_| layer == Layer::Background)
++            .chain(std::iter::once(false))
++            .flat_map(move |scoped| {
++                layer_map.layers_on(layer).rev().filter_map(move |surface| {
++                    let is_scoped = layer == Layer::Background
++                        && WorkspaceBackground::from_namespace(surface.namespace())
++                            != WorkspaceBackground::Shared;
++                    if is_scoped != scoped {
++                        return None;
++                    }
++                    let mapped = self.mapped_layer_surfaces.get(surface)?;
++                    if for_backdrop != mapped.place_within_backdrop() {
++                        return None;
++                    }
++                    let geo = layer_map.layer_geometry(surface)?;
++                    Some((mapped, geo))
++                })
++            })
+     }
+ 
+     #[allow(clippy::too_many_arguments)]
+@@ -6507,6 +6578,7 @@
+         &self,
+         mut ctx: RenderCtx<R>,
+         ns: Option<usize>,
++        workspace: Option<u64>,
+         layer_map: &LayerMap,
+         layer: Layer,
+         xray_pos: XrayPos,
+@@ -6514,6 +6586,12 @@
+         push: &mut dyn FnMut(LayerSurfaceRenderElement<R>),
+     ) {
+         for (mapped, geo) in self.layers_in_render_order(layer_map, layer, for_backdrop) {
++            if layer == Layer::Background
++                && !WorkspaceBackground::from_namespace(mapped.surface().namespace())
++                    .visible_on(workspace, for_backdrop)
++            {
++                continue;
++            }
+             let loc = geo.loc.to_f64();
+             let xray_pos = xray_pos.offset(loc);
+             mapped.render_normal(ctx.r(), ns, loc, xray_pos, push);
+@@ -6525,6 +6603,7 @@
+         &self,
+         mut ctx: RenderCtx<R>,
+         ns: Option<usize>,
++        workspace: Option<u64>,
+         layer_map: &LayerMap,
+         layer: Layer,
+         xray_pos: XrayPos,
+@@ -6532,6 +6611,12 @@
+         push: &mut dyn FnMut(LayerSurfaceRenderElement<R>),
+     ) {
+         for (mapped, geo) in self.layers_in_render_order(layer_map, layer, for_backdrop) {
++            if layer == Layer::Background
++                && !WorkspaceBackground::from_namespace(mapped.surface().namespace())
++                    .visible_on(workspace, for_backdrop)
++            {
++                continue;
++            }
+             let loc = geo.loc.to_f64();
+             let xray_pos = xray_pos.offset(loc);
+             mapped.render_popups(ctx.r(), ns, loc, xray_pos, push);
+@@ -6864,9 +6949,6 @@
+         }
+ 
+         let xray = &self.output_state[output].xray;
+-        let xray_bg = xray.background[RenderTarget::Output as usize].borrow();
+-        let xray_bd = xray.backdrop[RenderTarget::Output as usize].borrow();
+-
+         for layer in layer_map_for_output(output).layers() {
+             let surface = layer.wl_surface();
+             let is_background = layer.layer() == Layer::Background;
+@@ -6885,17 +6967,24 @@
+                 // an xray background during its opening animation). But hopefully with the
+                 // refactor to draw background effects outside offscreens it won't be a problem.
+                 if is_background && !render_element_states.element_was_presented(id.clone()) {
+-                    // A layer may be present either in background or backdrop, never in both.
+-                    if xray_bg
+-                        .render_element_states()
+-                        .is_some_and(|s| s.element_was_presented(id.clone()))
+-                    {
+-                        id = xray_bg.id().clone();
+-                    } else if xray_bd
+-                        .render_element_states()
+-                        .is_some_and(|s| s.element_was_presented(id.clone()))
+-                    {
+-                        id = xray_bd.id().clone();
++                    let target = RenderTarget::Output as usize;
++                    let buffers = [&xray.background[target], &xray.backdrop[target]]
++                        .into_iter()
++                        .chain(
++                            xray.workspace_backgrounds
++                                .values()
++                                .map(|buffers| &buffers[target]),
++                        );
++                    for buffer in buffers {
++                        let buffer = buffer.borrow();
++                        if render_element_states.element_was_presented(buffer.id().clone())
++                            && buffer
++                                .render_element_states()
++                                .is_some_and(|states| states.element_was_presented(id.clone()))
++                        {
++                            id = buffer.id().clone();
++                            break;
++                        }
+                     }
+                 }
+ 
+diff --git a/src/render_helpers/xray.rs b/src/render_helpers/xray.rs
+--- a/src/render_helpers/xray.rs
++++ b/src/render_helpers/xray.rs
+@@ -1,5 +1,6 @@
+ use std::array;
+ use std::cell::RefCell;
++use std::collections::{HashMap, HashSet};
+ use std::rc::Rc;
+ 
+ use glam::{Mat3, Vec2};
+@@ -25,9 +26,10 @@
+ pub struct Xray {
+     // The buffers are per-render-target to avoid constant rerendering when screencasting.
+     pub background: [Rc<RefCell<EffectBuffer>>; RenderTarget::COUNT],
++    pub workspace_backgrounds: HashMap<u64, [Rc<RefCell<EffectBuffer>>; RenderTarget::COUNT]>,
+     pub backdrop: [Rc<RefCell<EffectBuffer>>; RenderTarget::COUNT],
+     pub backdrop_color: Color32F,
+-    pub workspaces: Vec<(Rectangle<f64, Logical>, Color32F)>,
++    pub workspaces: Vec<(u64, Rectangle<f64, Logical>, Color32F)>,
+ }
+ 
+ /// Position for drawing xray background.
+@@ -87,10 +89,43 @@
+     pub fn new() -> Self {
+         Self {
+             background: array::from_fn(|_| Rc::new(RefCell::new(EffectBuffer::new()))),
++            workspace_backgrounds: HashMap::new(),
+             backdrop: array::from_fn(|_| Rc::new(RefCell::new(EffectBuffer::new()))),
+             backdrop_color: Color32F::TRANSPARENT,
+             workspaces: Vec::new(),
+         }
++    }
++
++    /// 同步当前输出中可见且有专属层的工作区；删除的缓存随最后一个渲染引用释放。
++    pub fn sync_workspace_backgrounds(&mut self, workspaces: HashSet<u64>) {
++        self.workspace_backgrounds
++            .retain(|workspace, _| workspaces.contains(workspace));
++        for workspace in workspaces {
++            self.workspace_backgrounds
++                .entry(workspace)
++                .or_insert_with(|| array::from_fn(|_| Rc::new(RefCell::new(EffectBuffer::new()))));
++        }
++        if self.workspace_backgrounds.is_empty() {
++            self.workspace_backgrounds.shrink_to_fit();
++        }
++    }
++
++    /// 枚举共享及专属缓存，供尺寸更新和全部渲染目标的帧末清理使用。
++    pub fn background_buffers(&self) -> impl Iterator<Item = &Rc<RefCell<EffectBuffer>>> {
++        self.background
++            .iter()
++            .chain(self.workspace_backgrounds.values().flatten())
++    }
++
++    fn background_for_workspace(
++        &self,
++        workspace: u64,
++        target: RenderTarget,
++    ) -> &Rc<RefCell<EffectBuffer>> {
++        &self
++            .workspace_backgrounds
++            .get(&workspace)
++            .unwrap_or(&self.background)[target as usize]
+     }
+ 
+     #[allow(clippy::too_many_arguments)]
+@@ -124,87 +159,88 @@
+ 
+         let mut skip_backdrop = intersection_with_backdrop.is_none();
+ 
+-        let mut background = self.background[ctx.target as usize].borrow_mut();
+-        let prev = background.commit();
+-        if background.prepare(ctx.renderer, blur) {
++        for (workspace, ws_geo, bg_color) in &self.workspaces {
++            // If the background color is opaque, check if the workspace fully covers the
++            // element. In this case, we will skip the backdrop element since it's fully
++            // covered.
++            //
++            // FIXME: also implement some way to check if the background elements are fully
++            // covered in opaque regions, and not just the niri background color is opaque
++            let covers_element = bg_color.is_opaque() && ws_geo.contains_rect(geo_in_backdrop);
++            let crop = if covers_element {
++                // No need to intersect, we know it's fully covered.
++                Some(geo_in_backdrop)
++            } else {
++                ws_geo.intersection(geo_in_backdrop)
++            };
++
++            let Some(crop) = crop else {
++                continue;
++            };
++
++            let buffer = self.background_for_workspace(*workspace, ctx.target);
++            let mut background = buffer.borrow_mut();
++            let prev = background.commit();
++            if !background.prepare(ctx.renderer, blur) {
++                continue;
++            }
+             if background.commit() != prev {
+                 trace!("background damaged");
+             }
+-
++            skip_backdrop |= covers_element;
+             let clip_geo_size = Vec2::new(clip_geo.size.w as f32, clip_geo.size.h as f32);
+             let buf_size = background.logical_size();
+ 
+-            for (ws_geo, bg_color) in &self.workspaces {
+-                // If the background color is opaque, check if the workspace fully covers the
+-                // element. In this case, we will skip the backdrop element since it's fully
+-                // covered.
+-                //
+-                // FIXME: also implement some way to check if the background elements are fully
+-                // covered in opaque regions, and not just the niri background color is opaque
+-                let crop = if bg_color.is_opaque() && ws_geo.contains_rect(geo_in_backdrop) {
+-                    skip_backdrop = true;
+-                    // No need to intersect, we know it's fully covered.
+-                    Some(geo_in_backdrop)
+-                } else {
+-                    ws_geo.intersection(geo_in_backdrop)
+-                };
+-
+-                let Some(crop) = crop else {
+-                    continue;
+-                };
+-
+-                // If crop contains the intersection with backdrop, then the workspace fully
+-                // covers the backdrop, so we can skip the backdrop.
+-                //
+-                // This can happen when the overview is closed (so workspaces align left/right with
+-                // the backdrop) and the window is peeking out off screen to the side. In this
+-                // case, this off-screen part is on top of nothing, neither workspace nor backdrop,
+-                // but since the window doesn't fully cover the workspace, the check above doesn't
+-                // skip the backdrop.
+-                if bg_color.is_opaque()
+-                    && intersection_with_backdrop
+-                        .is_some_and(|backdrop| crop.contains_rect(backdrop))
+-                {
+-                    skip_backdrop = true;
+-                }
+-
+-                // This can be different from zoom for surfaces that do not scale with
+-                // workspaces, e.g. layer-shell top and overlay layer.
+-                let ws_zoom = ws_geo.size / buf_size;
+-
+-                let src = Rectangle::new(crop.loc - ws_geo.loc, crop.size).downscale(ws_zoom);
+-                let src = src.to_buffer(background.scale(), Transform::Normal, &buf_size);
+-
+-                let buf_size = Vec2::new(buf_size.w as f32, buf_size.h as f32);
+-                let pos_against_buf = (clip_pos_in_backdrop - ws_geo.loc).downscale(ws_zoom);
+-                let pos_against_buf = Vec2::new(pos_against_buf.x as f32, pos_against_buf.y as f32);
+-                let ws_zoom_vec = Vec2::new(ws_zoom.x as f32, ws_zoom.y as f32);
+-                let input_to_clip_geo = Mat3::from_scale(ws_zoom_vec / zoom as f32)
+-                    * Mat3::from_scale(buf_size / clip_geo_size)
+-                    * Mat3::from_translation(-pos_against_buf / buf_size);
+-
+-                let mut geometry =
+-                    Rectangle::new(crop.loc - geo_in_backdrop.loc, crop.size).downscale(zoom);
+-                geometry.loc += params.geometry.loc;
+-
+-                let elem = XrayElement {
+-                    buffer: self.background[ctx.target as usize].clone(),
+-                    id: background.id().clone(),
+-                    geometry,
+-                    src,
+-                    subregion: params.subregion.clone(),
+-                    input_to_clip_geo,
+-                    clip_geo_size,
+-                    corner_radius,
+-                    scale: params.scale as f32,
+-                    blur,
+-                    noise,
+-                    saturation,
+-                    bg_color: *bg_color,
+-                    program: program.clone(),
+-                };
+-                push(elem);
+-            }
++            // If crop contains the intersection with backdrop, then the workspace fully
++            // covers the backdrop, so we can skip the backdrop.
++            //
++            // This can happen when the overview is closed (so workspaces align left/right with
++            // the backdrop) and the window is peeking out off screen to the side. In this
++            // case, this off-screen part is on top of nothing, neither workspace nor backdrop,
++            // but since the window doesn't fully cover the workspace, the check above doesn't
++            // skip the backdrop.
++            if bg_color.is_opaque()
++                && intersection_with_backdrop.is_some_and(|backdrop| crop.contains_rect(backdrop))
++            {
++                skip_backdrop = true;
++            }
++
++            // This can be different from zoom for surfaces that do not scale with
++            // workspaces, e.g. layer-shell top and overlay layer.
++            let ws_zoom = ws_geo.size / buf_size;
++
++            let src = Rectangle::new(crop.loc - ws_geo.loc, crop.size).downscale(ws_zoom);
++            let src = src.to_buffer(background.scale(), Transform::Normal, &buf_size);
++
++            let buf_size = Vec2::new(buf_size.w as f32, buf_size.h as f32);
++            let pos_against_buf = (clip_pos_in_backdrop - ws_geo.loc).downscale(ws_zoom);
++            let pos_against_buf = Vec2::new(pos_against_buf.x as f32, pos_against_buf.y as f32);
++            let ws_zoom_vec = Vec2::new(ws_zoom.x as f32, ws_zoom.y as f32);
++            let input_to_clip_geo = Mat3::from_scale(ws_zoom_vec / zoom as f32)
++                * Mat3::from_scale(buf_size / clip_geo_size)
++                * Mat3::from_translation(-pos_against_buf / buf_size);
++
++            let mut geometry =
++                Rectangle::new(crop.loc - geo_in_backdrop.loc, crop.size).downscale(zoom);
++            geometry.loc += params.geometry.loc;
++
++            let elem = XrayElement {
++                buffer: buffer.clone(),
++                id: background.id().clone(),
++                geometry,
++                src,
++                subregion: params.subregion.clone(),
++                input_to_clip_geo,
++                clip_geo_size,
++                corner_radius,
++                scale: params.scale as f32,
++                blur,
++                noise,
++                saturation,
++                bg_color: *bg_color,
++                program: program.clone(),
++            };
++            push(elem);
+         }
+ 
+         // If the backdrop is fully covered by opaque background, we can skip it.
+@@ -354,6 +390,268 @@
+             self.program.as_ref(),
+             uniforms,
+         )
++    }
++}
++
++#[cfg(test)]
++mod workspace_background_tests {
++    use smithay::backend::allocator::Fourcc;
++    use smithay::backend::egl::native::EGLSurfacelessDisplay;
++    use smithay::backend::egl::{EGLContext, EGLDisplay};
++    use smithay::backend::renderer::element::Kind;
++
++    use super::*;
++    use crate::render_helpers::blur::BlurOptions;
++    use crate::render_helpers::solid_color::{SolidColorBuffer, SolidColorRenderElement};
++    use crate::render_helpers::{render_to_vec, resources, shaders, RenderIntent};
++
++    #[test]
++    fn disabled_workspaces_keep_one_shared_buffer_set() {
++        let mut xray = Xray::new();
++        let shared = Rc::downgrade(&xray.background[0]);
++        for _ in 0..3 {
++            xray.sync_workspace_backgrounds(HashSet::new());
++            assert_eq!(xray.background_buffers().count(), RenderTarget::COUNT);
++            assert_eq!(xray.workspace_backgrounds.capacity(), 0);
++            for workspace in [1, 2, 3] {
++                assert!(Rc::ptr_eq(
++                    xray.background_for_workspace(workspace, RenderTarget::Output),
++                    &shared.upgrade().unwrap()
++                ));
++            }
++        }
++    }
++
++    #[test]
++    fn scoped_workspaces_and_capture_targets_use_distinct_buffers() {
++        let mut xray = Xray::new();
++        xray.sync_workspace_backgrounds(HashSet::from([42, 84]));
++        let mut ids = HashSet::new();
++        for buffers in std::iter::once(&xray.background).chain(xray.workspace_backgrounds.values())
++        {
++            for buffer in buffers {
++                assert!(ids.insert(buffer.borrow().id().clone()));
++            }
++        }
++        assert_eq!(ids.len(), 3 * RenderTarget::COUNT);
++        for target in [
++            RenderTarget::Output,
++            RenderTarget::Screencast,
++            RenderTarget::ScreenCapture,
++        ] {
++            assert!(!Rc::ptr_eq(
++                xray.background_for_workspace(42, target),
++                xray.background_for_workspace(84, target)
++            ));
++            assert!(Rc::ptr_eq(
++                xray.background_for_workspace(100, target),
++                &xray.background[target as usize]
++            ));
++        }
++    }
++
++    #[test]
++    fn switching_deleting_and_disabling_release_unused_cache_sets() {
++        let mut xray = Xray::new();
++        let shared = Rc::downgrade(&xray.background[0]);
++        xray.sync_workspace_backgrounds(HashSet::from([42, 84]));
++        let removed: Vec<_> = xray.workspace_backgrounds[&42]
++            .iter()
++            .map(Rc::downgrade)
++            .collect();
++        let retained: Vec<_> = xray.workspace_backgrounds[&84]
++            .iter()
++            .map(Rc::downgrade)
++            .collect();
++        xray.sync_workspace_backgrounds(HashSet::from([84, 126]));
++        assert!(removed.iter().all(|buffer| buffer.upgrade().is_none()));
++        for (index, buffer) in retained.iter().enumerate() {
++            assert!(Rc::ptr_eq(
++                &buffer.upgrade().unwrap(),
++                &xray.workspace_backgrounds[&84][index]
++            ));
++        }
++        let new: Vec<_> = xray.workspace_backgrounds[&126]
++            .iter()
++            .map(Rc::downgrade)
++            .collect();
++        xray.sync_workspace_backgrounds(HashSet::new());
++        assert!(retained
++            .iter()
++            .chain(new.iter())
++            .all(|buffer| buffer.upgrade().is_none()));
++        assert_eq!(xray.workspace_backgrounds.capacity(), 0);
++        assert!(Rc::ptr_eq(&shared.upgrade().unwrap(), &xray.background[0]));
++    }
++
++    #[test]
++    fn output_removal_releases_every_cache() {
++        let mut xray = Xray::new();
++        xray.sync_workspace_backgrounds(HashSet::from([42]));
++        let buffers: Vec<_> = xray
++            .background_buffers()
++            .chain(xray.backdrop.iter())
++            .map(Rc::downgrade)
++            .collect();
++        drop(xray);
++        assert!(buffers.iter().all(|buffer| buffer.upgrade().is_none()));
++    }
++
++    #[test]
++    fn workspace_background_pixels_stay_isolated_with_blur_and_capture() {
++        let mut renderer = unsafe {
++            let display = EGLDisplay::new(EGLSurfacelessDisplay).unwrap();
++            let context = EGLContext::new(&display).unwrap();
++            GlesRenderer::new(context).unwrap()
++        };
++        resources::init(&mut renderer);
++        shaders::init(&mut renderer);
++        let mut xray = Xray::new();
++        xray.sync_workspace_backgrounds(HashSet::from([42, 84]));
++
++        for target in [
++            RenderTarget::Output,
++            RenderTarget::Screencast,
++            RenderTarget::ScreenCapture,
++        ] {
++            let first_color = if target == RenderTarget::Output {
++                [1., 0., 0., 1.]
++            } else {
++                [0., 0., 0., 1.]
++            };
++            for (workspace, color) in [
++                (42, first_color),
++                (84, [0., 1., 0., 1.]),
++                (126, [0., 0., 1., 1.]),
++            ] {
++                let mut buffer = xray
++                    .background_for_workspace(workspace, target)
++                    .borrow_mut();
++                buffer.update_size((64, 64).into(), 1.0.into());
++                buffer.update_blur_options(BlurOptions {
++                    passes: 2,
++                    offset: 1.,
++                });
++                let solid = SolidColorBuffer::new((64., 64.), color);
++                buffer.elements().push(
++                    SolidColorRenderElement::from_buffer(&solid, (0., 0.), 1., Kind::Unspecified)
++                        .into(),
++                );
++            }
++            xray.backdrop[target as usize]
++                .borrow_mut()
++                .update_size((64, 64).into(), 1.0.into());
++
++            for blur in [false, true] {
++                for zoom in [1., 0.5] {
++                    xray.workspaces = vec![
++                        (
++                            42,
++                            Rectangle::new((0., 0.).into(), (64. * zoom, 64. * zoom).into()),
++                            Color32F::TRANSPARENT,
++                        ),
++                        (
++                            84,
++                            Rectangle::new(
++                                (64. * zoom, 0.).into(),
++                                (64. * zoom, 64. * zoom).into(),
++                            ),
++                            Color32F::TRANSPARENT,
++                        ),
++                    ];
++                    let size = Size::from(((128. * zoom) as i32, (64. * zoom) as i32));
++                    let pixels = render_background(&mut renderer, &xray, target, size, blur);
++                    let first = if target == RenderTarget::Output {
++                        [255, 0, 0, 255]
++                    } else {
++                        [0, 0, 0, 255]
++                    };
++                    assert_pixel(
++                        &pixels,
++                        size.w as usize,
++                        (16. * zoom) as usize,
++                        (32. * zoom) as usize,
++                        first,
++                    );
++                    assert_pixel(
++                        &pixels,
++                        size.w as usize,
++                        (96. * zoom) as usize,
++                        (32. * zoom) as usize,
++                        [0, 255, 0, 255],
++                    );
++                }
++
++                xray.workspaces = vec![(
++                    84,
++                    Rectangle::from_size((64., 64.).into()),
++                    Color32F::TRANSPARENT,
++                )];
++                let pixels = render_background(&mut renderer, &xray, target, (64, 64).into(), blur);
++                assert_pixel(&pixels, 64, 32, 32, [0, 255, 0, 255]);
++            }
++        }
++
++        let removed = Rc::downgrade(&xray.workspace_backgrounds[&84][0]);
++        xray.sync_workspace_backgrounds(HashSet::new());
++        assert!(removed.upgrade().is_none());
++        let pixels = render_background(
++            &mut renderer,
++            &xray,
++            RenderTarget::Output,
++            (64, 64).into(),
++            true,
++        );
++        assert_pixel(&pixels, 64, 32, 32, [0, 0, 255, 255]);
++    }
++
++    fn render_background(
++        renderer: &mut GlesRenderer,
++        xray: &Xray,
++        target: RenderTarget,
++        size: Size<i32, Physical>,
++        blur: bool,
++    ) -> Vec<u8> {
++        let mut elements = Vec::new();
++        xray.render(
++            RenderCtx {
++                renderer,
++                target,
++                intent: RenderIntent::Normal,
++                xray: None,
++            },
++            RenderParams {
++                geometry: Rectangle::from_size(size.to_f64().to_logical(1.)),
++                subregion: None,
++                clip: None,
++                scale: 1.,
++            },
++            XrayPos::default(),
++            blur,
++            0.,
++            1.,
++            &mut |element| elements.push(element),
++        );
++        render_to_vec(
++            renderer,
++            size,
++            1.0.into(),
++            Transform::Normal,
++            Fourcc::Abgr8888,
++            elements.into_iter().rev(),
++        )
++        .unwrap()
++    }
++
++    fn assert_pixel(pixels: &[u8], width: usize, column: usize, row: usize, expected: [u8; 4]) {
++        let offset = (row * width + column) * 4;
++        for (actual, expected) in pixels[offset..offset + 4].iter().zip(expected) {
++            assert!(
++                actual.abs_diff(expected) <= 1,
++                "{:?} != {expected:?}",
++                &pixels[offset..offset + 4]
++            );
++        }
+     }
+ }
+ 
+diff --git a/src/tests/layer_shell.rs b/src/tests/layer_shell.rs
+--- a/src/tests/layer_shell.rs
++++ b/src/tests/layer_shell.rs
+@@ -6,6 +6,194 @@
+ 
+ use super::*;
+ use crate::tests::client::{LayerConfigureProps, LayerMargin};
++
++#[test]
++fn workspace_background_rendering_and_cache_lifecycle() {
++    use std::rc::Rc;
++
++    use niri_config::workspace::WorkspaceName;
++    use niri_config::{Config, Workspace};
++    use smithay::backend::allocator::Fourcc;
++    use smithay::utils::{Rectangle, Transform};
++
++    use crate::render_helpers::{render_to_vec, RenderCtx, RenderIntent, RenderTarget};
++
++    let mut config = Config::default();
++    config.hotkey_overlay.skip_at_startup = true;
++    config.layout.fullscreen_backdrop_color = niri_config::Color::from_array_unpremul([0.; 4]);
++    config.workspaces = ["first", "second"]
++        .map(|name| Workspace {
++            name: WorkspaceName(name.into()),
++            open_on_output: vec![],
++            layout: None,
++        })
++        .to_vec();
++    let mut fixture = Fixture::with_config(config);
++    fixture.add_output(1, (128, 128));
++    fixture
++        .niri_state()
++        .backend
++        .headless()
++        .add_renderer()
++        .unwrap();
++    let output = fixture.niri_output(1);
++    let workspaces: Vec<_> = fixture
++        .niri()
++        .layout
++        .workspaces()
++        .map(|(_, _, workspace)| workspace.id().get())
++        .collect();
++    let client = fixture.add_client();
++    let namespaces = [
++        format!("dms-niri-parallax-workspace-{}", workspaces[0]),
++        format!("dms-niri-parallax-workspace-{}", workspaces[1]),
++        "dms-niri-parallax-workspace-invalid".into(),
++        "shared-wallpaper".into(),
++    ];
++    let mut surfaces = Vec::new();
++    for (namespace, color) in namespaces.iter().zip([
++        [u32::MAX, 0, 0, u32::MAX],
++        [0, u32::MAX, 0, u32::MAX],
++        [u32::MAX, u32::MAX, u32::MAX, u32::MAX],
++        [0, 0, u32::MAX, u32::MAX],
++    ]) {
++        let layer = fixture
++            .client(client)
++            .create_layer(None, Layer::Background, namespace);
++        let surface = layer.surface.clone();
++        layer.set_configure_props(LayerConfigureProps {
++            anchor: Some(Anchor::Left | Anchor::Right | Anchor::Top | Anchor::Bottom),
++            exclusive_zone: Some(-1),
++            size: Some((0, 0)),
++            ..Default::default()
++        });
++        layer.commit();
++        fixture.roundtrip(client);
++        let layer = fixture.client(client).layer(&surface);
++        let buffer = layer.spbm.create_u32_rgba_buffer(
++            color[0],
++            color[1],
++            color[2],
++            color[3],
++            &layer.qh,
++            (),
++        );
++        layer.surface.attach(Some(&buffer), 0, 0);
++        layer.set_size(128, 128);
++        layer.ack_last_and_commit();
++        fixture.double_roundtrip(client);
++        surfaces.push(surface);
++    }
++
++    let render = |fixture: &mut Fixture| {
++        fixture.niri_complete_animations();
++        let state = fixture.niri_state();
++        state.niri.update_render_elements(Some(&output));
++        state
++            .backend
++            .with_primary_renderer(|renderer| {
++                let elements = state.niri.render_to_vec(
++                    RenderCtx {
++                        renderer,
++                        target: RenderTarget::Output,
++                        intent: RenderIntent::Normal,
++                        xray: None,
++                    },
++                    &output,
++                    false,
++                );
++                render_to_vec(
++                    renderer,
++                    (128, 128).into(),
++                    1.0.into(),
++                    Transform::Normal,
++                    Fourcc::Abgr8888,
++                    elements.into_iter().rev(),
++                )
++                .unwrap()
++            })
++            .unwrap()
++    };
++    let pixel = |pixels: &[u8], column: usize, row: usize| {
++        let offset = (row * 128 + column) * 4;
++        <[u8; 4]>::try_from(&pixels[offset..offset + 4]).unwrap()
++    };
++    assert_eq!(pixel(&render(&mut fixture), 64, 64), [255, 0, 0, 255]);
++    assert_eq!(
++        fixture.niri().output_state[&output]
++            .xray
++            .workspace_backgrounds
++            .len(),
++        1
++    );
++
++    fixture.niri().layout.switch_workspace(1);
++    assert_eq!(pixel(&render(&mut fixture), 64, 64), [0, 255, 0, 255]);
++    assert!(!fixture.niri().output_state[&output]
++        .xray
++        .workspace_backgrounds
++        .contains_key(&workspaces[0]));
++
++    fixture.niri().layout.toggle_overview();
++    let pixels = render(&mut fixture);
++    let monitor = fixture.niri().layout.monitor_for_output(&output).unwrap();
++    for (workspace, geometry) in monitor.workspaces_with_render_geo() {
++        let crop = geometry
++            .intersection(Rectangle::from_size((128., 128.).into()))
++            .unwrap();
++        let column = (crop.loc.x + crop.size.w / 2.) as usize;
++        let row = (crop.loc.y + crop.size.h / 2.) as usize;
++        if workspace.id().get() == workspaces[0] {
++            assert_eq!(pixel(&pixels, column, row), [255, 0, 0, 255]);
++        } else if workspace.id().get() == workspaces[1] {
++            assert_eq!(pixel(&pixels, column, row), [0, 255, 0, 255]);
++        }
++    }
++    fixture.niri().layout.toggle_overview();
++    fixture.niri_complete_animations();
++
++    let window = fixture.client(client).create_window();
++    let window_surface = window.surface.clone();
++    window.set_fullscreen(None);
++    window.commit();
++    fixture.roundtrip(client);
++    let window = fixture.client(client).window(&window_surface);
++    window.attach_new_buffer();
++    window.set_size(128, 128);
++    window.ack_last_and_commit();
++    fixture.double_roundtrip(client);
++    fixture.niri_complete_animations();
++    assert!(fixture
++        .niri()
++        .layout
++        .monitor_for_output(&output)
++        .unwrap()
++        .render_above_top_layer());
++    assert_eq!(pixel(&render(&mut fixture), 64, 64), [0, 255, 0, 255]);
++
++    let buffers: Vec<_> = fixture.niri().output_state[&output]
++        .xray
++        .workspace_backgrounds
++        .values()
++        .flatten()
++        .map(Rc::downgrade)
++        .collect();
++    for surface in &surfaces[..3] {
++        let layer = fixture.client(client).layer(surface);
++        layer.attach_null();
++        layer.commit();
++    }
++    fixture.double_roundtrip(client);
++    assert_eq!(pixel(&render(&mut fixture), 64, 64), [0, 0, 255, 255]);
++    assert!(buffers.iter().all(|buffer| buffer.upgrade().is_none()));
++    assert_eq!(
++        fixture.niri().output_state[&output]
++            .xray
++            .workspace_backgrounds
++            .capacity(),
++        0
++    );
++}
+ 
+ #[test]
+ fn simple_top_anchor() {

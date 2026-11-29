@@ -2,7 +2,7 @@
     "id": "niriParallax",
     "name": "Niri Parallax",
     "description": "Moves static DMS wallpapers with each output's active niri column.",
-    "version": "0.2.0",
+    "version": "0.3.0",
     "author": "DMS Niri Parallax contributors",
     "type": "daemon",
     "capabilities": ["wallpaper"],

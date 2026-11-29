@@ -145,6 +145,18 @@ TestCase {
         compare(history.size, 0);
     }
 
+    function test_removalClearsConsecutiveWorkspaceHistories() {
+        const history = new Map([[10, 1], [20, 5], [30, 9]]);
+        const scrolls = new Map([
+            [10, { revision: 1, progress: 0 }],
+            [20, { revision: 2, progress: 0.2 }],
+            [30, { revision: 3, progress: 0.4 }]
+        ]);
+        Parallax.progressByOutput([], [], history, scrolls);
+        compare(history.size, 0);
+        compare(scrolls.size, 0);
+    }
+
     function test_emptyAndInvalidLayoutCentersImage() {
         const workspaces = [workspace(10, "DP-1", 11)];
         const windows = [tile(11, 10, undefined), tile(12, 10, 0), tile(13, 10, 1.5)];

@@ -55,18 +55,25 @@ function checkPreflight(outputs, layers) {
 }
 
 // 输入为 DMS 的 niri IPC 快照；返回每屏进度，并清理已移除工作区的历史。
-// lastScrolls 传入 Map 时启用滚动门禁；缺省或 null 保持常规焦点行为。
-function progressByOutput(workspaces, windows, lastColumns, lastScrolls = null) {
+// workspaceProgress 仅在独立背景模式传入；非活动工作区只初始化一次，之后保持取景。
+function progressByOutput(workspaces, windows, lastColumns, lastScrolls = null, workspaceProgress = null) {
     const scrollOnly = lastScrolls instanceof Map;
     const workspaceIds = new Set(workspaces.map(workspace => workspace.id));
-    for (const workspaceId of lastColumns.keys()) {
+    for (const workspaceId of Array.from(lastColumns.keys())) {
         if (!workspaceIds.has(workspaceId))
             lastColumns.delete(workspaceId);
+    }
+    if (workspaceProgress) {
+        for (const workspaceId of Array.from(workspaceProgress.keys())) {
+            if (!workspaceIds.has(workspaceId))
+                workspaceProgress.delete(workspaceId);
+        }
     }
 
     const activeWorkspaces = new Map();
     for (const workspace of workspaces) {
-        if (workspace.is_active && workspace.output) {
+        if (workspace.output && (workspace.is_active
+                || (workspaceProgress && !workspaceProgress.has(workspace.id)))) {
             activeWorkspaces.set(workspace.id, {
                 workspace: workspace,
                 columns: new Set(),
@@ -104,7 +111,7 @@ function progressByOutput(workspaces, windows, lastColumns, lastScrolls = null) 
 
     // 非活动工作区也可能变空；只保留仍存在且有平铺列的工作区取景。
     if (scrollOnly) {
-        for (const workspaceId of lastScrolls.keys()) {
+        for (const workspaceId of Array.from(lastScrolls.keys())) {
             if (!workspaceIds.has(workspaceId) || !tiledWorkspaceIds.has(workspaceId))
                 lastScrolls.delete(workspaceId);
         }
@@ -114,7 +121,10 @@ function progressByOutput(workspaces, windows, lastColumns, lastScrolls = null) 
     for (const { workspace, columns, focusedColumn, scrollingView } of activeWorkspaces.values()) {
         const sortedColumns = Array.from(columns).sort((left, right) => left - right);
         if (sortedColumns.length === 0) {
-            progress.set(workspace.output, centerProgress);
+            if (workspace.is_active)
+                progress.set(workspace.output, centerProgress);
+            if (workspaceProgress)
+                workspaceProgress.set(workspace.id, centerProgress);
             continue;
         }
 
@@ -150,10 +160,21 @@ function progressByOutput(workspaces, windows, lastColumns, lastScrolls = null) 
                 progress: outputProgress
             });
         }
-        progress.set(workspace.output, outputProgress);
+        if (workspace.is_active)
+            progress.set(workspace.output, outputProgress);
+        if (workspaceProgress)
+            workspaceProgress.set(workspace.id, outputProgress);
     }
 
     return progress;
+}
+
+// 只有收到配套 niri 明确发布的命名空间才能创建专属层，避免旧版本将其复制到所有工作区。
+function workspaceBackgroundsAvailable(workspaces) {
+    const assigned = workspaces.filter(workspace => workspace.output);
+    return assigned.length > 0 && assigned.every(workspace =>
+        Number.isSafeInteger(workspace.id) && workspace.id >= 0
+        && workspace.background_namespace === "dms-niri-parallax-workspace-" + workspace.id);
 }
 
 // 返回等比铺满需要的缩放倍数；普通图留出视差余量，全景不再放大。
