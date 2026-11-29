@@ -17,4 +17,11 @@ PluginSettings {
         description: qsTr("开启后各工作区独立取景；关闭后共用每屏背景并释放额外资源。需要配套 niri 补丁。")
         defaultValue: false
     }
+
+    ToggleSetting {
+        settingKey: "overviewBlur"
+        label: qsTr("概览背景模糊")
+        description: qsTr("开启时显示独立模糊背板；关闭后使用 niri 概览底色。工作区壁纸始终清晰。")
+        defaultValue: true
+    }
 }

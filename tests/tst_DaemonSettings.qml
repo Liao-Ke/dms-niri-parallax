@@ -6,6 +6,7 @@ TestCase {
 
     name: "DaemonSettings"
     property var daemonInstance: null
+    property var backdropLoader: null
     property var currentPluginService: pluginServiceState
 
     QtObject {
@@ -70,7 +71,9 @@ TestCase {
 
     function init() {
         currentPluginService = pluginServiceState;
+        settingsState.screenPreferences = {};
         settingsState.pluginSettings = {};
+        compositorState.isNiri = true;
         toastState.errors = 0;
         niriState.allWorkspaces = [
             { id: 10, output: "DP-1", active_window_id: 11, is_active: true }
@@ -83,6 +86,7 @@ TestCase {
             daemonInstance.destroy();
             daemonInstance = null;
         }
+        backdropLoader = null;
     }
 
     function setWindows(revision, targetColumn) {
@@ -108,7 +112,7 @@ TestCase {
         request.open("GET", Qt.resolvedUrl("../NiriParallax/ParallaxDaemon.qml"), false);
         request.send();
         verify(request.status === 0 || request.status === 200);
-        const renderingStart = request.responseText.indexOf("\n    Loader {");
+        const renderingStart = request.responseText.indexOf("\n    Variants {");
         verify(renderingStart > 0);
         // 只隔离桌面服务和图层，设置同步与进度计算直接运行仓库当前源码。
         let source = request.responseText.slice(0, renderingStart);
@@ -117,6 +121,8 @@ TestCase {
             'property string pluginId: "niriParallax"');
         source = source.replace("required property var pluginService",
             "property var pluginService: suite.currentPluginService");
+        source = source.replace("DmsModules.BlurredWallpaperBackground {",
+            "QtObject {\n            property var model");
         const services = {
             SettingsData: "settingsState",
             CompositorService: "compositorState",
@@ -132,8 +138,96 @@ TestCase {
         daemonInstance = Qt.createQmlObject(source, suite,
             Qt.resolvedUrl("../NiriParallax/DaemonSettingsTest.qml"));
         verify(daemonInstance);
+        backdropLoader = Array.from(daemonInstance.children).find(
+            child => child.sourceComponent !== undefined);
+        verify(backdropLoader);
         tryVerify(() => daemonInstance._outputProgress.has("DP-1"));
         return daemonInstance;
+    }
+
+    function test_overviewBlurDefaults_data() {
+        return [
+            { tag: "missing", value: undefined, enabled: true },
+            { tag: "enabled", value: true, enabled: true },
+            { tag: "disabled", value: false, enabled: false },
+            { tag: "null", value: null, enabled: true },
+            { tag: "string", value: "false", enabled: true },
+            { tag: "zero", value: 0, enabled: true }
+        ];
+    }
+
+    function test_overviewBlurDefaults(row) {
+        settingsState.screenPreferences = { wallpaper: [] };
+        settingsState.pluginSettings = { niriParallax: { overviewBlur: row.value } };
+        createDaemon();
+        compare(daemonInstance._overviewBlur, row.enabled);
+        compare(backdropLoader.item, null);
+        daemonInstance._hasTakenOver = true;
+        tryCompare(backdropLoader, "active", row.enabled);
+        if (row.enabled)
+            tryVerify(() => backdropLoader.item !== null);
+        else
+            compare(backdropLoader.item, null);
+    }
+
+    function test_overviewSettingArrivesAfterCreationAndIsRemoved() {
+        settingsState.screenPreferences = { wallpaper: [] };
+        createDaemon();
+        daemonInstance._hasTakenOver = true;
+        tryVerify(() => backdropLoader.item !== null);
+        settingsState.pluginSettings = { niriParallax: { overviewBlur: false } };
+        tryCompare(backdropLoader, "active", false);
+        compare(backdropLoader.item, null);
+        settingsState.pluginSettings = {};
+        tryVerify(() => backdropLoader.item !== null);
+        compare(daemonInstance._overviewBlur, true);
+    }
+
+    function test_overviewServiceArrivesAfterCreation() {
+        currentPluginService = null;
+        settingsState.screenPreferences = { wallpaper: [] };
+        settingsState.pluginSettings = { niriParallax: { overviewBlur: false } };
+        createDaemon();
+        daemonInstance._hasTakenOver = true;
+        tryVerify(() => backdropLoader.item !== null);
+        currentPluginService = pluginServiceState;
+        tryCompare(backdropLoader, "active", false);
+        compare(backdropLoader.item, null);
+    }
+
+    function test_overviewTogglePreservesScrollBaseline() {
+        settingsState.screenPreferences = { wallpaper: [] };
+        settingsState.pluginSettings = { niriParallax: { scrollOnly: true } };
+        createDaemon();
+        verifyScrollGate();
+        daemonInstance._hasTakenOver = true;
+        tryVerify(() => backdropLoader.item !== null);
+        const progress = daemonInstance._outputProgress;
+        pluginServiceState.savePluginData("niriParallax", "overviewBlur", false);
+        tryCompare(backdropLoader, "active", false);
+        compare(backdropLoader.item, null);
+        pluginServiceState.savePluginData("niriParallax", "overviewBlur", true);
+        tryVerify(() => backdropLoader.item !== null);
+        compare(daemonInstance._outputProgress, progress);
+        compare(daemonInstance._lastScrolls.get(10), { revision: 1, progress: 0.4 });
+    }
+
+    function test_overviewBackdropUnloadsOutsideTakeover() {
+        createDaemon();
+        daemonInstance._hasTakenOver = true;
+        compare(backdropLoader.item, null);
+        settingsState.screenPreferences = { wallpaper: [] };
+        tryVerify(() => backdropLoader.item !== null);
+        settingsState.screenPreferences = {};
+        tryCompare(backdropLoader, "active", false);
+        compare(backdropLoader.item, null);
+        compare(daemonInstance._hasTakenOver, false);
+        settingsState.screenPreferences = { wallpaper: [] };
+        daemonInstance._hasTakenOver = true;
+        tryVerify(() => backdropLoader.item !== null);
+        compositorState.isNiri = false;
+        tryCompare(backdropLoader, "active", false);
+        compare(backdropLoader.item, null);
     }
 
     function verifyScrollGate() {

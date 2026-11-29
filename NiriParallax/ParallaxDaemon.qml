@@ -29,6 +29,7 @@ Item {
     property var _workspaceProgress: new Map()
     property bool _scrollOnly: false
     property bool _currentWorkspaceOnly: false
+    property bool _overviewBlur: true
     property bool _announcedScrollUnavailable: false
     property bool _announcedWorkspaceUnavailable: false
     property bool _hasTakenOver: false
@@ -95,12 +96,14 @@ Item {
         }
     }
 
-    // 仅显式 true 启用门禁；缺省值和旧配置继续使用原有活动列行为。
+    // 滚动与工作区门禁仅显式 true 启用；概览背板仅显式 false 关闭。
     function _loadSettings(): void {
         daemon._scrollOnly = daemon.pluginService?.loadPluginData(
             daemon.pluginId, "scrollOnly", false) === true;
         daemon._currentWorkspaceOnly = daemon.pluginService?.loadPluginData(
             daemon.pluginId, "currentWorkspaceOnly", false) === true;
+        daemon._overviewBlur = daemon.pluginService?.loadPluginData(
+            daemon.pluginId, "overviewBlur", true) !== false;
     }
 
     // 工作区焦点和窗口布局来自不同事件，合并本轮更新再计算每屏进度。
@@ -181,6 +184,7 @@ Item {
 
     Loader {
         active: daemon._isNiri && daemon._isExternal && daemon._hasTakenOver
+            && daemon._overviewBlur
 
         sourceComponent: DmsModules.BlurredWallpaperBackground {
             model: daemon._outputs
