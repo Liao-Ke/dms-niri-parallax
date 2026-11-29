@@ -102,6 +102,8 @@ Item {
             asynchronous: true
             autoTransform: true
             cache: false
+            // fix: 缩放会重载同一张图，保留旧像素以免取景绑定停在临时的零尺寸。
+            retainWhileLoading: true
             visible: content._displayedImage === wallpaper
             width: sourceSize.width * coverScale
             height: sourceSize.height * coverScale

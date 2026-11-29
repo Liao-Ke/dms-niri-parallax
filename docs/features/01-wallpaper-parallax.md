@@ -19,7 +19,7 @@
     /usr/lib/qt6/bin/qmltestrunner -input "$PWD/tests"
   ```
 
-- [列进度与来源测试](../../tests/tst_Parallax.qml)覆盖多屏预检、浮动焦点、空工作区、填充计算及来源限制；[离屏图片测试](../../tests/tst_WallpaperContent.qml)覆盖隐藏预解码、尺寸变化、快速切列、最新请求失败，以及主壁纸无模糊效果层、双色边缘清晰和切列后的像素恢复。另用 Quickshell 离屏虚拟屏确认了按输出创建和移除委托的行为，不涉及真实图层。
+- [列进度与来源测试](../../tests/tst_Parallax.qml)覆盖多屏预检、浮动焦点、空工作区、填充计算及来源限制；[离屏图片测试](../../tests/tst_WallpaperContent.qml)覆盖隐藏预解码、尺寸变化、快速切列、最新请求失败、独立窗口启动沿用原图、同图重载期间及完成后的取景，以及主壁纸无模糊效果层、双色边缘清晰和切列后的像素恢复。另用 Quickshell 离屏虚拟屏确认了按输出创建和移除委托的行为，不涉及真实图层。
 - **隔离桌面验收：** 通过[隔离门禁](../arch/01-dms-integration.md#阶段门禁与回滚)后，将 `NiriParallax/` 整个目录放入隔离会话的 `$XDG_CONFIG_HOME/dms/plugins/`（未设置时为 `~/.config/dms/plugins/`）。先记录原壁纸输出设置，启用 **Niri Parallax**，保持原生绘制并等待全屏预检通过；再手动开启 `Use external manager`，运行 [PRD 验收矩阵](../prd/01-wallpaper-parallax.md#整体验收)。
 
 ## 隔离实测
@@ -49,6 +49,19 @@
 - **现用安装：** 两个修正后的 QML 文件已部署到 `/home/Lsk/.config/dms/plugins/NiriParallax/` 并核对 SHA-256；更新前的插件及设置备份位于 `/home/Lsk/.local/state/dms-niri-parallax-sharp-26xvyw51/`，最初安装前的清晰版本备份保留于 `/home/Lsk/.local/state/dms-niri-parallax-overview-pj6hvz8u/`。经 `dms restart` 完整重启清除 Qt 子组件缓存，并将先前误开启的 `blurWallpaperOnOverview` 恢复为安装前的 `false`；独立背板不依赖该开关。
 - **现用检查：** IPC 返回插件 `loaded`、模糊设置 `false`；niri 在 `HDMI-A-1` 上同时报告 `dms-niri-parallax` 与 `dms:blurwallpaper`，均为无键盘焦点的背景层。新实例日志确认背板纹理已冻结，未见本插件加载错误。普通壁纸文件哈希与最初清晰版本一致；概览保持关闭，本次未再次打开现用概览或截图。
 - **已知限制：** 背板要求 niri 已加载 DMS 的 `place-within-backdrop` 规则，本机已核实。DMS 内部组件已在现用单屏实例化；用户视觉确认、多屏、真实显卡性能及静止时重绘情况仍须进一步验证。更新引用组件的属性后，单独重载插件不保证刷新 Qt 子组件缓存，应完整重启 DMS。
+
+## 启动时沿用原壁纸
+
+**日期：** 2026-11-29 · **状态：** 仓库修复、离屏回归、单屏隔离验收、现用安装及用户视觉确认完成。
+
+- **目标与范围：** 修复插件启动后只显示纯色、手动选图后才恢复的问题，仅修改 `WallpaperContent.qml` 的图片加载属性及对应测试。壁纸路径继续由 DMS 的 `SessionData` 提供。
+- **根因：** 隔离环境在输出缩放为 `1.25` 时稳定复现；路径正确、图片为 `Image.Ready`、背景已接管，但图片绘制尺寸停在 `0 × 0`。Qt 在显示窗口的缩放初始化期间重载同一图片，默认清空旧像素；此时视口尺寸更新使 `coverScale` 算成零。重载完成后原图尺寸相同，Qt 不再发出 `sourceSizeChanged`，取景绑定因而保留零值。重新选择同一内容的图片可恢复画面。JPEG、模糊背板各自的对照测试正常。
+- **实现与影响：** 启用 Qt 原生 `Image.retainWhileLoading`，在自动重载完成前保留已有像素与尺寸。保持原有候选图切换、最新请求优先、失败保留旧图及清晰主壁纸行为，不写 DMS 或 niri 配置。
+- **回归验证：** 先用同图重载与视口调整的交错测试在修复前观察到覆盖检查失败，修复后通过；另增加独立窗口启动即显示既有双色壁纸的像素测试。Qt `6.12.1` 软件离屏运行全部 `tests/`，`80` 项通过、`0` 失败、`0` 跳过；`qmllint -W 0` 检查图片组件及其测试通过，`git diff --check` 通过。
+- **隔离验收：** 使用私有 Wayland、niri、DMS 套接字和会话 D-Bus，主机套接字不可见。DMS `v2.1.0-379-gb9298fe07`、`dux-qt-base 0.4.73`、Qt `6.12.1`，单个 `1280 × 800` 输出设为 `1.25` 倍缩放，启用 JPEG 壁纸、外部模式及原生独立背板开关；`12` 项检查通过。启动和重载插件均自动显示原图、只有一层插件主壁纸，退出外部模式后恢复原生图片且路径不变，全程未重新选择壁纸。
+- **现用安装与检查：** 用户明确授权“实装吧”后，完整备份现用插件至 `/home/Lsk/.local/state/dms-niri-parallax-startup-mufrdgrx/`，仅原子替换 `WallpaperContent.qml`，并执行 `dms restart` 清除子组件缓存。安装文件与隔离验收版本的 SHA-256 一致；IPC 返回 `loaded`，原壁纸路径不变，全程未重新选图。新实例日志未见本插件错误，`HDMI-A-1` 上有且仅有一层 `dms-niri-parallax`，并恢复 `dms:blurwallpaper` 背板，日志确认背板已冻结。安装证据保存于 `.local-build/startup-fix-installation.json` 和备份目录中的 `installed.json`；如需撤回，恢复备份中的 `NiriParallax/WallpaperContent.qml` 后完整重启 DMS。
+- **用户确认：** 现用单屏重启后画面正常，插件直接沿用原壁纸，无需重新选择。
+- **已知限制：** 同图自动重载期间短暂同时持有新旧像素，增加暂时的内存占用；本轮未测量真实显卡性能或多屏缩放切换。
 
 ## 已知限制
 

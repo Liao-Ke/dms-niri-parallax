@@ -26,6 +26,31 @@ TestCase {
         }
     }
 
+    Component {
+        id: startupWindowComponent
+
+        Window {
+            id: startupWindow
+
+            property alias wallpaper: startupWallpaper
+
+            width: 400
+            height: 200
+            color: "green"
+            visible: startupWallpaper.preflightReady
+
+            Plugin.WallpaperContent {
+                id: startupWallpaper
+
+                anchors.fill: parent
+                wallpaperPath: suite.fixture("split.xpm")
+                fillMode: "Fill"
+                animate: startupWindow.visible
+                targetProgress: 0.5
+            }
+        }
+    }
+
     function fixture(name) {
         return String(Qt.resolvedUrl("fixtures/" + name));
     }
@@ -62,6 +87,38 @@ TestCase {
 
         wallpaper.width = 200;
         wallpaper.height = 400;
+        verifyCoverage(wallpaper, 2);
+    }
+
+    function test_startupWindowDisplaysExistingWallpaperWithoutReselection() {
+        const startup = createTemporaryObject(startupWindowComponent, suite);
+        verify(startup);
+        tryCompare(startup.wallpaper, "preflightReady", true);
+        tryCompare(startup, "visible", true);
+        startup.wallpaper._displayedImage.smooth = false;
+        verify(waitForRendering(startup.wallpaper));
+
+        const pixels = grabImage(startup.wallpaper);
+        const sampleHeight = Math.floor(pixels.height / 2);
+        verify(pixels.red(Math.floor(pixels.width * 0.45), sampleHeight) > 240);
+        verify(pixels.blue(Math.floor(pixels.width * 0.55), sampleHeight) > 240);
+    }
+
+    function test_resizeDuringSameImageReloadRestoresCoverage() {
+        const wallpaper = loadWallpaper();
+        const image = wallpaper._displayedImage;
+
+        // 复用 Qt 的同图重载路径，模拟缩放变化与视口初始化交错。
+        image.cache = true;
+        tryCompare(image, "status", Image.Ready);
+        image.cache = false;
+        compare(image.status, Image.Loading);
+        wallpaper.width = 320;
+        wallpaper.height = 240;
+        verifyCoverage(wallpaper, 2);
+        tryCompare(image, "status", Image.Ready);
+
+        compare(wallpaper._displayedImage, image);
         verifyCoverage(wallpaper, 2);
     }
 
