@@ -1,0 +1,598 @@
+diff --git a/niri-ipc/src/lib.rs b/niri-ipc/src/lib.rs
+--- a/niri-ipc/src/lib.rs
++++ b/niri-ipc/src/lib.rs
+@@ -1510,6 +1510,11 @@
+     /// column is at index 1. This is consistent with [`Action::FocusColumn`] and
+     /// [`Action::FocusWindowInColumn`].
+     pub pos_in_scrolling_layout: Option<(usize, usize)>,
++    /// 此平铺空间的视口横移标记；首次滚动前序号为 0，非平铺窗口为 None。
++    ///
++    /// 同一工作区的平铺窗口共享此值；缺少该字段的旧消息按 None 读取。
++    #[serde(default, skip_serializing_if = "Option::is_none")]
++    pub scrolling_view: Option<ScrollingView>,
+     /// Size of the tile this window is in, including decorations like borders.
+     pub tile_size: (f64, f64),
+     /// Size of the window's visual geometry itself.
+@@ -1529,6 +1534,18 @@
+     /// the distance from the corner of the black backdrop to the corner of the (centered) window
+     /// contents.
+     pub window_offset_in_tile: (f64, f64),
++}
++
++/// 平铺空间的视口横移标记，不随动画帧更新。
++#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Eq)]
++#[cfg_attr(feature = "json-schema", derive(schemars::JsonSchema))]
++pub struct ScrollingView {
++    /// 仅在同一工作区、同一 niri 进程内比较的单调滚动序号。
++    pub revision: u64,
++    /// 滚动目标列；序号为 0 时为活动可见列，无可见列时为 1。
++    ///
++    /// 沿用 pos_in_scrolling_layout 的 1 起始公开列号。
++    pub target_column: usize,
+ }
+ 
+ /// Output configuration change result.
+@@ -2231,6 +2248,57 @@
+     use super::*;
+ 
+     #[test]
++    fn window_layout_scrolling_view_serde_compatibility() {
++        #[derive(Serialize, Deserialize, Debug, PartialEq)]
++        struct LegacyWindowLayout {
++            pos_in_scrolling_layout: Option<(usize, usize)>,
++            tile_size: (f64, f64),
++            window_size: (i32, i32),
++            tile_pos_in_workspace_view: Option<(f64, f64)>,
++            window_offset_in_tile: (f64, f64),
++        }
++
++        let legacy = LegacyWindowLayout {
++            pos_in_scrolling_layout: Some((2, 1)),
++            tile_size: (640., 720.),
++            window_size: (640, 720),
++            tile_pos_in_workspace_view: None,
++            window_offset_in_tile: (0., 0.),
++        };
++        let legacy_json = serde_json::to_value(&legacy).unwrap();
++        let mut layout: WindowLayout = serde_json::from_value(legacy_json.clone()).unwrap();
++        assert_eq!(layout.scrolling_view, None);
++        assert_eq!(serde_json::to_value(&layout).unwrap(), legacy_json);
++
++        layout.scrolling_view = Some(ScrollingView {
++            revision: 42,
++            target_column: 2,
++        });
++        let new_json = serde_json::to_value(&layout).unwrap();
++        assert_eq!(
++            new_json["scrolling_view"],
++            serde_json::json!({ "revision": 42, "target_column": 2 })
++        );
++        assert_eq!(
++            serde_json::from_value::<WindowLayout>(new_json.clone()).unwrap(),
++            layout
++        );
++        assert_eq!(
++            serde_json::from_value::<LegacyWindowLayout>(new_json).unwrap(),
++            legacy
++        );
++
++        let mut null_json = legacy_json;
++        null_json["scrolling_view"] = serde_json::Value::Null;
++        assert_eq!(
++            serde_json::from_value::<WindowLayout>(null_json)
++                .unwrap()
++                .scrolling_view,
++            None
++        );
++    }
++
++    #[test]
+     fn parse_size_change() {
+         assert_eq!(
+             "10".parse::<SizeChange>().unwrap(),
+diff --git a/src/ipc/client.rs b/src/ipc/client.rs
+--- a/src/ipc/client.rs
++++ b/src/ipc/client.rs
+@@ -855,6 +855,7 @@
+         window_size,
+         tile_pos_in_workspace_view,
+         window_offset_in_tile,
++        ..
+     } = window.layout;
+ 
+     println!("  Layout:");
+diff --git a/src/layout/scrolling.rs b/src/layout/scrolling.rs
+--- a/src/layout/scrolling.rs
++++ b/src/layout/scrolling.rs
+@@ -5,7 +5,7 @@
+ 
+ use niri_config::utils::MergeWith as _;
+ use niri_config::{CenterFocusedColumn, PresetSize, Struts};
+-use niri_ipc::{ColumnDisplay, SizeChange, WindowLayout};
++use niri_ipc::{ColumnDisplay, ScrollingView, SizeChange, WindowLayout};
+ use ordered_float::NotNan;
+ use smithay::backend::renderer::gles::GlesRenderer;
+ use smithay::utils::{Logical, Point, Rectangle, Scale, Serial, Size};
+@@ -53,6 +53,9 @@
+     /// with this view offset (rather than added as a constant elsewhere in the code). This allows
+     /// for natural handling of fullscreen windows, which must ignore work area padding.
+     view_offset: ViewOffset,
++
++    /// 同一平铺空间共享的最近一次有效横移标记，首次横移前为空。
++    scrolling_view: Option<ScrollingView>,
+ 
+     /// Whether to activate the previous, rather than the next, column upon column removal.
+     ///
+@@ -387,6 +390,7 @@
+             active_column_idx: 0,
+             interactive_resize: None,
+             view_offset: ViewOffset::Static(0.),
++            scrolling_view: None,
+             activate_prev_column_on_removal: None,
+             view_offset_to_restore: None,
+             view_offset_before_full_width: None,
+@@ -1063,6 +1067,8 @@
+             return;
+         }
+ 
++        self.record_view_scroll(idx);
++
+         match &mut self.view_offset {
+             ViewOffset::Gesture(gesture) if gesture.dnd_last_event_time.is_some() => {
+                 gesture.stationary_view_offset = new_view_offset;
+@@ -1085,6 +1091,22 @@
+                 ));
+             }
+         }
++    }
++
++    fn record_view_scroll(&mut self, idx: usize) {
++        if !self.column_is_interactive(idx) {
++            return;
++        }
++
++        let revision = self.scrolling_view.map_or(1, |view| view.revision + 1);
++        let target_column = self.columns[..=idx]
++            .iter()
++            .filter(|col| col.has_visible_tiles())
++            .count();
++        self.scrolling_view = Some(ScrollingView {
++            revision,
++            target_column,
++        });
+     }
+ 
+     fn animate_view_offset_to_column_centered(
+@@ -3331,6 +3353,18 @@
+     }
+ 
+     pub fn tiles_with_ipc_layouts(&self) -> impl Iterator<Item = (&Tile<W>, WindowLayout)> {
++        let scrolling_view = Some(self.scrolling_view.unwrap_or_else(|| {
++            ScrollingView {
++                revision: 0,
++                target_column: self
++                    .columns
++                    .iter()
++                    .take(self.active_column_idx + 1)
++                    .filter(|col| col.has_visible_tiles())
++                    .count()
++                    .max(1),
++            }
++        }));
+         // External consumers see the interactive world: placeholder columns take no column
+         // number, minimized windows report no position.
+         let mut interactive_col_idx = 0;
+@@ -3352,6 +3386,7 @@
+                 let layout = WindowLayout {
+                     // Our indices are 1-based, consistent with the actions.
+                     pos_in_scrolling_layout: pos,
++                    scrolling_view,
+                     ..tile.ipc_layout_template()
+                 };
+                 (tile, layout)
+@@ -4155,6 +4190,7 @@
+         let velocity = gesture.tracker.velocity() * norm_factor;
+         let pos = gesture.tracker.pos() * norm_factor;
+         let current_view_offset = pos + gesture.delta_from_tracker;
++        let stationary_view_offset = gesture.stationary_view_offset;
+ 
+         if self.columns.is_empty() {
+             self.view_offset = ViewOffset::Static(current_view_offset);
+@@ -4374,6 +4410,8 @@
+         snapping_points.sort_by_key(|snap| NotNan::new(snap.view_pos).unwrap());
+ 
+         let active_col_x = self.column_x(self.active_column_idx);
++        let stationary_view_pos = active_col_x + stationary_view_offset;
++        let scrolling_view_before_snap = self.scrolling_view;
+         let target_view_pos = active_col_x + target_view_offset;
+         let target_snap = snapping_points
+             .iter()
+@@ -4484,6 +4522,13 @@
+ 
+         // HACK: deal with things like snapping to the right edge of a larger-than-view window.
+         self.animate_view_offset_to_column(None, new_col_idx, None);
++
++        // 手势吸附直接创建动画；比较绝对目标，避免把活动列基准变化误报为横移。
++        if self.scrolling_view == scrolling_view_before_snap
++            && (self.target_view_pos() - stationary_view_pos).abs() >= 1. / self.scale
++        {
++            self.record_view_scroll(new_col_idx);
++        }
+ 
+         true
+     }
+diff --git a/src/layout/tile.rs b/src/layout/tile.rs
+--- a/src/layout/tile.rs
++++ b/src/layout/tile.rs
+@@ -1024,6 +1024,7 @@
+     pub fn ipc_layout_template(&self) -> WindowLayout {
+         WindowLayout {
+             pos_in_scrolling_layout: None,
++            scrolling_view: None,
+             tile_size: self.tile_size().into(),
+             window_size: self.window().size().into(),
+             tile_pos_in_workspace_view: None,
+diff --git a/src/layout/tests.rs b/src/layout/tests.rs
+--- a/src/layout/tests.rs
++++ b/src/layout/tests.rs
+@@ -15,6 +15,7 @@
+ 
+ mod animations;
+ mod fullscreen;
++mod scrolling_view;
+ 
+ impl<W: LayoutElement> Default for Layout<W> {
+     fn default() -> Self {
+diff --git a/src/layout/tests/scrolling_view.rs b/src/layout/tests/scrolling_view.rs
+new file mode 100644
+--- /dev/null
++++ b/src/layout/tests/scrolling_view.rs
+@@ -0,0 +1,348 @@
++use niri_config::PresetSize;
++use niri_ipc::ScrollingView;
++
++use super::*;
++
++fn layout_with_columns(count: usize, width: i32, scale: f64) -> Layout<TestWindow> {
++    let options = Options {
++        layout: niri_config::Layout {
++            gaps: 0.,
++            default_column_width: Some(PresetSize::Fixed(width)),
++            ..Default::default()
++        },
++        ..Default::default()
++    };
++    let mut ops = vec![Op::AddScaledOutput {
++        id: 1,
++        scale,
++        layout_config: None,
++    }];
++    for id in 1..=count {
++        let mut params = TestWindowParams::new(id);
++        params.bbox.size.w = width;
++        ops.push(Op::AddWindow { params });
++        ops.push(Op::Communicate(id));
++    }
++    ops.extend([Op::FocusColumn(1), Op::CompleteAnimations]);
++    check_ops_with_options(options, ops)
++}
++
++fn shared_scrolling_view(layout: &Layout<TestWindow>) -> Option<ScrollingView> {
++    let workspace = layout.active_workspace().unwrap();
++    let mut layouts = workspace.scrolling().tiles_with_ipc_layouts();
++    let marker = layouts.next().unwrap().1.scrolling_view;
++    assert!(layouts.all(|(_, layout)| layout.scrolling_view == marker));
++    marker
++}
++
++#[test]
++fn first_tiled_snapshot_reports_revision_zero_and_active_column() {
++    let mut layout = layout_with_columns(2, 400, 1.);
++    assert_eq!(
++        shared_scrolling_view(&layout),
++        Some(ScrollingView {
++            revision: 0,
++            target_column: 1,
++        })
++    );
++
++    Op::FocusColumn(2).apply(&mut layout);
++    assert_eq!(
++        shared_scrolling_view(&layout),
++        Some(ScrollingView {
++            revision: 0,
++            target_column: 2,
++        })
++    );
++}
++
++#[test]
++fn first_scrolling_focus_changes_revision_zero_to_one() {
++    let mut layout = layout_with_columns(1, 700, 1.);
++    let mut params = TestWindowParams::new(2);
++    params.bbox.size.w = 700;
++    layout.add_window(
++        TestWindow::new(params),
++        AddWindowTarget::NextTo(&1),
++        None,
++        None,
++        false,
++        false,
++        ActivateWindow::No,
++    );
++    check_ops_on_layout(&mut layout, [Op::Communicate(2), Op::CompleteAnimations]);
++    assert_eq!(
++        shared_scrolling_view(&layout),
++        Some(ScrollingView {
++            revision: 0,
++            target_column: 1,
++        })
++    );
++
++    Op::FocusColumn(2).apply(&mut layout);
++
++    assert_eq!(
++        shared_scrolling_view(&layout),
++        Some(ScrollingView {
++            revision: 1,
++            target_column: 2,
++        })
++    );
++}
++
++#[test]
++fn focus_inside_view_does_not_change_revision() {
++    let mut layout = layout_with_columns(2, 400, 1.);
++    let before = shared_scrolling_view(&layout);
++    let view_before = layout
++        .active_workspace()
++        .unwrap()
++        .scrolling()
++        .target_view_pos();
++
++    check_ops_on_layout(&mut layout, [Op::FocusColumnRight, Op::FocusColumnLeft]);
++
++    assert_eq!(shared_scrolling_view(&layout), before);
++    assert_eq!(
++        layout
++            .active_workspace()
++            .unwrap()
++            .scrolling()
++            .target_view_pos(),
++        view_before
++    );
++}
++
++#[test]
++fn real_scroll_changes_revision_and_target_once() {
++    let mut layout = layout_with_columns(3, 700, 1.);
++    let before = shared_scrolling_view(&layout).unwrap();
++
++    Op::FocusColumn(3).apply(&mut layout);
++
++    let after = shared_scrolling_view(&layout).unwrap();
++    assert_eq!(after.revision, before.revision + 1);
++    assert_eq!(after.target_column, 3);
++    assert!(
++        layout
++            .active_workspace()
++            .unwrap()
++            .scrolling()
++            .target_view_pos()
++            >= 1.
++    );
++
++    check_ops_on_layout(
++        &mut layout,
++        [
++            Op::AdvanceAnimations { msec_delta: 16 },
++            Op::AdvanceAnimations { msec_delta: 16 },
++            Op::CompleteAnimations,
++            Op::FocusColumn(3),
++        ],
++    );
++    assert_eq!(shared_scrolling_view(&layout), Some(after));
++}
++
++#[test]
++fn column_origin_change_is_not_a_scroll() {
++    let mut layout = layout_with_columns(2, 400, 1.);
++    let scrolling = layout.active_workspace().unwrap().scrolling();
++    let view_before = scrolling.target_view_pos();
++    let offset_before = scrolling.view_offset().target();
++    let marker_before = shared_scrolling_view(&layout);
++
++    Op::FocusColumn(2).apply(&mut layout);
++
++    let scrolling = layout.active_workspace().unwrap().scrolling();
++    assert!((scrolling.view_offset().target() - offset_before).abs() >= 1.);
++    assert_eq!(scrolling.target_view_pos(), view_before);
++    assert_eq!(
++        shared_scrolling_view(&layout).unwrap().revision,
++        marker_before.unwrap().revision
++    );
++}
++
++#[test]
++fn real_scroll_in_same_column_changes_revision() {
++    let mut layout = layout_with_columns(2, 400, 1.);
++    let before = shared_scrolling_view(&layout);
++
++    Op::CenterColumn.apply(&mut layout);
++
++    let after = shared_scrolling_view(&layout).unwrap();
++    assert_eq!(after.revision, before.unwrap().revision + 1);
++    assert_eq!(after.target_column, 1);
++    assert_eq!(
++        layout
++            .active_workspace()
++            .unwrap()
++            .scrolling()
++            .active_column_idx(),
++        0
++    );
++    Op::CenterColumn.apply(&mut layout);
++    assert_eq!(shared_scrolling_view(&layout), Some(after));
++}
++
++#[test]
++fn scrolling_revision_uses_physical_pixel_threshold() {
++    for scale in [1., 2.] {
++        let mut layout = layout_with_columns(1, 200, scale);
++        check_ops_on_layout(&mut layout, [Op::CenterColumn, Op::CompleteAnimations]);
++        let before = shared_scrolling_view(&layout).unwrap();
++        let view_before = layout
++            .active_workspace()
++            .unwrap()
++            .scrolling()
++            .target_view_pos();
++
++        check_ops_on_layout(
++            &mut layout,
++            [
++                Op::SetColumnWidth(SizeChange::SetFixed(201)),
++                Op::Refresh { is_active: true },
++                Op::Communicate(1),
++                Op::CenterColumn,
++            ],
++        );
++
++        let after = shared_scrolling_view(&layout).unwrap();
++        let scrolling = layout.active_workspace().unwrap().scrolling();
++        assert_eq!((scrolling.target_view_pos() - view_before).abs(), 0.5);
++        assert_eq!(after.target_column, 1);
++        if scale == 1. {
++            assert_eq!(after.revision, before.revision);
++        } else {
++            assert_eq!(after.revision, before.revision + 1);
++        }
++    }
++}
++
++#[test]
++fn gesture_landing_on_snap_records_target_without_per_frame_revisions() {
++    let mut layout = layout_with_columns(3, 700, 1.);
++    let before = shared_scrolling_view(&layout).unwrap();
++    check_ops_on_layout(
++        &mut layout,
++        [
++            Op::ViewOffsetGestureBegin {
++                output_idx: 1,
++                workspace_idx: None,
++                is_touchpad: false,
++            },
++            Op::ViewOffsetGestureUpdate {
++                delta: 700.,
++                timestamp: Duration::from_millis(10),
++                is_touchpad: false,
++            },
++            Op::AdvanceAnimations { msec_delta: 1000 },
++        ],
++    );
++    assert_eq!(shared_scrolling_view(&layout), Some(before));
++    assert_eq!(
++        layout.active_workspace().unwrap().scrolling().view_pos(),
++        700.
++    );
++
++    Op::ViewOffsetGestureEnd {
++        is_touchpad: Some(false),
++    }
++    .apply(&mut layout);
++
++    let after = shared_scrolling_view(&layout).unwrap();
++    assert_eq!(after.revision, before.revision + 1);
++    assert_eq!(after.target_column, 2);
++    let scrolling = layout.active_workspace().unwrap().scrolling();
++    assert_eq!(scrolling.active_column_idx(), 1);
++    assert_eq!(scrolling.target_view_pos(), 700.);
++}
++
++#[test]
++fn stationary_gesture_does_not_change_revision() {
++    let mut layout = layout_with_columns(3, 700, 1.);
++    let before = shared_scrolling_view(&layout);
++    check_ops_on_layout(
++        &mut layout,
++        [
++            Op::ViewOffsetGestureBegin {
++                output_idx: 1,
++                workspace_idx: None,
++                is_touchpad: false,
++            },
++            Op::ViewOffsetGestureEnd {
++                is_touchpad: Some(false),
++            },
++        ],
++    );
++    assert_eq!(shared_scrolling_view(&layout), before);
++}
++
++#[test]
++fn gesture_end_does_not_duplicate_recorded_scroll() {
++    let mut layout = layout_with_columns(3, 700, 1.);
++    let before = shared_scrolling_view(&layout).unwrap();
++    check_ops_on_layout(
++        &mut layout,
++        [
++            Op::ViewOffsetGestureBegin {
++                output_idx: 1,
++                workspace_idx: None,
++                is_touchpad: false,
++            },
++            Op::ViewOffsetGestureUpdate {
++                delta: 100.,
++                timestamp: Duration::from_millis(10),
++                is_touchpad: false,
++            },
++            Op::FocusColumn(2),
++        ],
++    );
++    let after_focus = shared_scrolling_view(&layout).unwrap();
++    assert_eq!(after_focus.revision, before.revision + 1);
++    assert_eq!(after_focus.target_column, 2);
++
++    Op::ViewOffsetGestureEnd {
++        is_touchpad: Some(false),
++    }
++    .apply(&mut layout);
++
++    assert_eq!(shared_scrolling_view(&layout), Some(after_focus));
++}
++
++#[test]
++fn scroll_target_uses_public_column_number_after_minimization() {
++    let mut layout = layout_with_columns(3, 700, 1.);
++    check_ops_on_layout(&mut layout, [Op::MinimizeWindow(1), Op::CompleteAnimations]);
++    let before = shared_scrolling_view(&layout).unwrap();
++
++    Op::FocusColumn(2).apply(&mut layout);
++
++    let after = shared_scrolling_view(&layout).unwrap();
++    assert_eq!(after.revision, before.revision + 1);
++    assert_eq!(after.target_column, 2);
++    let workspace = layout.active_workspace().unwrap();
++    let target_layout = workspace
++        .scrolling()
++        .tiles_with_ipc_layouts()
++        .find_map(|(tile, layout)| (tile.window().id() == &3).then_some(layout))
++        .unwrap();
++    assert_eq!(target_layout.pos_in_scrolling_layout, Some((2, 1)));
++}
++
++#[test]
++fn floating_window_has_no_scrolling_view() {
++    let mut layout = layout_with_columns(3, 700, 1.);
++    assert!(shared_scrolling_view(&layout).is_some());
++    let mut params = TestWindowParams::new(4);
++    params.is_floating = true;
++    Op::AddWindow { params }.apply(&mut layout);
++
++    let mut floating_layout = None;
++    layout.with_windows(|window, _, _, window_layout| {
++        if window.id() == &4 {
++            floating_layout = Some(window_layout);
++        }
++    });
++    assert_eq!(floating_layout.unwrap().scrolling_view, None);
++}

@@ -4,7 +4,7 @@
 
 **当前阶段：首版已通过[单屏隔离实测](docs/features/01-wallpaper-parallax.md#隔离实测)，并在本机单屏启用；整体验收未完成。** 插件目录为 [`NiriParallax/`](NiriParallax/plugin.json)；仅支持 niri 和本地静态 `Fill` 壁纸。
 
-概览模糊为本轮新增功能，代码验证结果与桌面验收状态见[功能记录](docs/features/01-wallpaper-parallax.md#概览背景模糊)。
+插件设置提供默认关闭的“仅屏幕滚动时视差”开关；开启后需要支持滚动信号的 niri。接口依赖、补丁与验证状态见[功能记录](docs/features/02-scroll-only-parallax.md)。概览模糊的验证状态见[概览背景模糊](docs/features/01-wallpaper-parallax.md#概览背景模糊)。
 
 **不要直接在现用桌面开启 `Use external manager`。** 它会关闭所有屏幕的原生壁纸；若插件未能接管，只停用插件不会恢复。先在[隔离环境](docs/arch/01-dms-integration.md#阶段门禁与回滚)记录原设置并演练恢复。
 

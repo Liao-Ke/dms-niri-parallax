@@ -18,8 +18,12 @@ Item {
     readonly property bool _isExternal: Parallax.externalMode(SettingsData.screenPreferences)
     readonly property var _outputs: _isNiri ? ShellLayout.realScreens : []
     readonly property string _noticeCategory: "dms-niri-parallax"
+    readonly property string _scrollNoticeCategory: "dms-niri-parallax-scroll"
     readonly property var _lastColumns: new Map()
+    readonly property var _lastScrolls: new Map()
     property var _outputProgress: new Map()
+    property bool _scrollOnly: false
+    property bool _announcedScrollUnavailable: false
     property bool _hasTakenOver: false
     property bool _announcedReady: false
     property string _announcedProblems: ""
@@ -36,9 +40,24 @@ Item {
         Qt.callLater(daemon._checkOutputs);
     }
     on_IsNiriChanged: Qt.callLater(daemon._updateProgress)
+    onPluginServiceChanged: Qt.callLater(daemon._loadSettings)
+    on_ScrollOnlyChanged: {
+        daemon._lastScrolls.clear();
+        Qt.callLater(daemon._updateProgress);
+    }
     Component.onCompleted: {
+        daemon._loadSettings();
         Qt.callLater(daemon._updateProgress);
         Qt.callLater(daemon._checkOutputs);
+    }
+
+    Connections {
+        target: daemon.pluginService
+
+        function onPluginDataChanged(changedPluginId: string): void {
+            if (changedPluginId === daemon.pluginId)
+                daemon._loadSettings();
+        }
     }
 
     Connections {
@@ -54,11 +73,33 @@ Item {
         }
     }
 
+    // 仅显式 true 启用门禁；缺省值和旧配置继续使用原有活动列行为。
+    function _loadSettings(): void {
+        daemon._scrollOnly = daemon.pluginService?.loadPluginData(
+            daemon.pluginId, "scrollOnly", false) === true;
+    }
+
     // 工作区焦点和窗口布局来自不同事件，合并本轮更新再计算每屏进度。
     function _updateProgress(): void {
         const workspaces = daemon._isNiri ? NiriService.allWorkspaces : [];
         const windows = daemon._isNiri ? NiriService.windows : [];
-        daemon._outputProgress = Parallax.progressByOutput(workspaces, windows, daemon._lastColumns);
+        daemon._outputProgress = Parallax.progressByOutput(
+            workspaces, windows, daemon._lastColumns,
+            daemon._scrollOnly ? daemon._lastScrolls : null);
+
+        // 旧 niri 缺少信号时保持取景并提示，不能把焦点变化当作滚动。
+        const unavailable = daemon._scrollOnly && workspaces.some(workspace => {
+            const scroll = daemon._lastScrolls.get(workspace.id);
+            return workspace.is_active && workspace.output && scroll?.revision === null;
+        });
+        if (unavailable && !daemon._announcedScrollUnavailable) {
+            ToastService.showError("Niri Parallax 缺少滚动信号",
+                "当前 niri 尚未提供视口滚动信号，壁纸将保持位置。请安装配套补丁，或关闭“仅屏幕滚动时视差”。",
+                "", daemon._scrollNoticeCategory);
+        } else if (!unavailable && daemon._announcedScrollUnavailable) {
+            ToastService.dismissCategory(daemon._scrollNoticeCategory);
+        }
+        daemon._announcedScrollUnavailable = unavailable;
     }
 
     // 首次接管必须全屏通过；接管后保留能显示的旧图，不写任何 DMS 设置。
