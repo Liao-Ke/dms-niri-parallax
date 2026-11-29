@@ -1,6 +1,6 @@
 # 仅屏幕滚动时触发视差
 
-**日期：** 2026-11-29 · **状态：** 仓库实现、niri 补丁、单屏隔离验收与首轮现用插件安装完成；重启后的设置同步修复已通过离屏回归，尚未更新现用插件。系统补丁的首次安装记录见[验收与安装](#验收与安装)，后续重启问题见[重启后恢复设置](#重启后恢复设置)。
+**日期：** 2026-11-29 · **状态：** 仓库实现、niri 补丁和单屏隔离验收完成；现用 niri 已确认运行配套补丁，重启后的设置同步修复已安装并通过 DMS 重启加载检查。电脑重启后的行为仍待用户验收，详见[重启后恢复设置](#重启后恢复设置)。
 
 ## 目标与范围
 
@@ -26,7 +26,7 @@
 
 niri 的 `Cargo.toml` 声明 `GPL-3.0-or-later`，本功能涉及 niri 的补丁按同一许可提供；没有复制 BgPicker 源码。补丁仅用于指定提交，后续升级必须重新检查应用结果及测试。
 
-补丁位于 [`patches/niri-c5c36de4-scrolling-view.patch`](../../patches/niri-c5c36de4-scrolling-view.patch)，仅改动 niri 的六个 Rust 源码与测试文件；`.gitattributes` 将统一 diff 中必要的空白上下文与代码空白检查分开，补丁自身仍执行应用检查。当前不将准备好的补丁等同于现用 niri 已支持接口。
+补丁位于 [`patches/niri-c5c36de4-scrolling-view.patch`](../../patches/niri-c5c36de4-scrolling-view.patch)，仅改动 niri 的六个 Rust 源码与测试文件；`.gitattributes` 将统一 diff 中必要的空白上下文与代码空白检查分开，补丁自身仍执行应用检查。准备好的补丁不等同于现用 niri 已支持接口；现用版本及信号核验见[重启后恢复设置](#重启后恢复设置)。
 
 在对应 niri 源码根目录确认基线与工作区干净后，使用以下步骤。它们是复用说明，**未在现用 niri 源码或桌面执行**：
 
@@ -62,18 +62,20 @@ cargo check --locked -p niri
 - 补丁与已测试的统一 diff 逐字节一致；在指定未修改基线上通过 `patch --dry-run --fuzz=0`，子任务另在干净副本应用后逐文件比对通过。
 - 日志位于独立源码的 `.build/layout-tests.log`、`.build/ipc-tests.log`、`.build/ipc-schema-tests.log` 和 `.build/default-check.log`。本次验证设置 `CARGO_HOME`、`CARGO_TARGET_DIR` 指向上述缓存，并设置 `CARGO_PROFILE_DEV_DEBUG=0`、`CARGO_PROFILE_TEST_DEBUG=0` 和 `CARGO_BUILD_JOBS=2`。
 
-**剩余门禁：** 单屏隔离验收与现用插件加载检查结果见下节；系统 niri 补丁安装、重新登录后的现用新模式验证、多屏及用户视觉确认尚未完成。
+**剩余门禁：** 单屏隔离验收与首次安装记录见[验收与安装](#验收与安装)，后续现用修复与版本核验见[重启后恢复设置](#重启后恢复设置)。电脑重启后的现用新模式验证、多屏及用户视觉确认尚未完成。
 
 ## 重启后恢复设置
 
-**日期：** 2026-11-29 · **状态：** 仓库修复与离屏回归完成；现用插件更新、真实重启验收待单独授权。
+**日期：** 2026-11-29 · **状态：** 仓库修复、离屏回归与现用安装完成；DMS 重启后加载正常，电脑重启验收待用户确认。
 
-- **目标与范围：** 修复用户报告的电脑重启后“仅屏幕滚动时视差”失效、手动重新开关才恢复的问题。现用 `plugin_settings.json` 中 `scrollOnly` 已保存为 `true`，现用后台源码与修复前仓库一致；本轮没有改动现用插件或桌面配置。
+- **目标与范围：** 修复用户报告的电脑重启后“仅屏幕滚动时视差”失效、手动重新开关才恢复的问题。排查时现用 `plugin_settings.json` 中 `scrollOnly` 已保存为 `true`，后台源码与修复前仓库一致。用户在修复完成后回复“继续”，授权备份、更新现用插件及重启 DMS；本次只替换后台文件。
 - **复现与根因：** 现用 DMS `v2.1.0-379-gb9298fe07` 的 `SettingsData.parsePluginSettings()` 读取文件时更新 `pluginSettings`，不发出 `PluginService.pluginDataChanged`；后者由 `savePluginData()` 等插件保存操作发出。后台原先只在创建、服务替换或插件保存通知时读取设置。离屏测试复现：后台先创建、保存设置随后到达时，`_scrollOnly` 仍为 `false`；设置先到或手动开关则正常。设置被移除时也无法同步默认值。
 - **核心实现：** [`ParallaxDaemon.qml`](../../NiriParallax/ParallaxDaemon.qml) 补充监听 `SettingsData.pluginSettingsChanged`，经 `Qt.callLater()` 合并后重新读取设置。复用现有加载函数、严格布尔校验和模式切换处理，不增加定时器、轮询、IPC 连接或设置写入。
 - **影响与取舍：** 冷启动和文件重载都能同步开关；其他插件设置变更也会触发一次读取，但值不变时不会清空滚动历史。仍依赖现用 DMS 的 `SettingsData.pluginSettings` 接口，未改动 niri 补丁、壁纸渲染、图层或设置界面。
 - **验证：** 新增 [`tst_DaemonSettings.qml`](../../tests/tst_DaemonSettings.qml)，直接读取仓库后台源码，仅隔离桌面服务和图层。修复前得到 `10` 项通过、`2` 项失败，失败项为设置晚到及移除设置；修复后增加无关设置重载不重置取景的用例，启动设置专项 `13` 项全部通过。完整 `tests/` 在 Qt `6.12.1` 软件离屏环境运行：`93` 项通过，`0` 失败、`0` 跳过；`qmllint -W 0` 检查全部测试和图片组件通过。运行命令见[离屏自动测试](01-wallpaper-parallax.md#验证方式)，新增环境变量允许测试读取本地后台源码。
-- **已知限制：** 当前证据证明上述初始化顺序会丢失设置同步，尚未在真实开机过程中观测事件顺序，也未执行隔离桌面或真实重启验收。代码修复通过不等于现用安装或用户验收完成。
+- **现用安装与恢复：** `2026-11-29 18:31 +08:00` 完成安装。备份位于 `/home/Lsk/.local/state/dms-niri-parallax-scroll-settings-dz4f20_k/`，包含旧插件、插件设置及安装前后校验记录。原子替换 `/home/Lsk/.config/dms/plugins/NiriParallax/ParallaxDaemon.qml`，SHA-256 为 `dfe1a1eda976b0dc73cf7dce281658dbe4b64e20313772ee0dfe854eaa247c85`；其余插件文件与仓库一致。执行 `dms restart` 后，IPC 返回 `loaded`，新实例日志确认后台加载，没有相关错误。回退时仅恢复备份中的同名后台文件并重启 DMS，不以整个设置备份覆盖后续修改。
+- **现用核验：** DMS 运行时 `pluginSettings.niriParallax` 仍为 `enabled: true, scrollOnly: true`，插件设置文件哈希不变；壁纸路径、外部管理器模式和 `Fill` 保持原值，`HDMI-A-1` 上主壁纸与模糊背板各一层且不抢键盘焦点。`niri msg --json version` 确认 CLI 与 compositor 均为 `4109fc7c; scrolling-view patch; pkgrel 1.1`；当前 `5` 个平铺窗口均带有效滚动信号。证据位于 `.local-build/scroll-settings-fix-installation.json` 及备份目录的 `installed.json`，新日志为 `/run/user/1000/quickshell/by-id/g3gsje9pt/log.log`。
+- **已知限制：** 当前证据证明上述初始化顺序会丢失设置同步；现用检查确认代码加载及 DMS 运行时设置，未直接读取后台私有 `_scrollOnly`，也未在真实开机过程中观测事件顺序。本轮没有执行隔离桌面或电脑重启验收；DMS 重启检查通过不等于电脑重启后的用户验收完成。
 
 ## 验收与安装
 
@@ -92,9 +94,9 @@ cargo check --locked -p niri
 - `.local-build/install.py` 在实际写入前校验完整隔离验收成功、验收二进制与包内二进制哈希一致、插件文件一致、现装版本未变化、回退包哈希匹配；检查全部通过。系统包安装两次均被执行环境的 `no-new-privileges` 阻止，`sudo` 未取得 root，系统包没有变化。
 - 随后执行只安装插件的分支：备份后原子替换 `/home/Lsk/.config/dms/plugins/NiriParallax/` 中五个文件并执行 `dms restart`。IPC 报告插件 `loaded`，日志确认后台加载；插件目录哈希与已验收源码一致，版本 `0.2.0`。`HDMI-A-1` 上仍有且仅有一层 `dms-niri-parallax` 主壁纸和一层 `dms:blurwallpaper`，均无键盘焦点；外部模式 `wallpaper: []` 与 `Fill` 保持原值。`scrollOnly` 键仍未设置，因此有效值为 `false`。
 
-### 完成系统安装与回退
+### 系统安装与回退
 
-以下命令须由用户在本机终端执行；**当前尚未执行成功**。安装后保存工作、重新登录 niri，再在 DMS → 插件 → Niri Parallax 设置中按需开启“仅屏幕滚动时视差”。
+首轮安装时以下命令因管理员权限限制未执行成功，随后交给用户在本机终端执行。后续排查已只读确认当前 compositor 正运行配套补丁，见[现用核验](#重启后恢复设置)，无需重复安装。此处保留安装与回退入口。
 
 ```sh
 sudo pacman -U /home/Lsk/.local/state/dms-niri-parallax-scroll-72h7thux/niri-shorin-fork-git-26.04.r493.g4109fc7-1.1-x86_64.pkg.tar.zst
