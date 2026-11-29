@@ -60,6 +60,15 @@ Item {
         }
     }
 
+    // 冷启动读取设置文件只触发属性变更，不经过插件保存信号。
+    Connections {
+        target: SettingsData
+
+        function onPluginSettingsChanged(): void {
+            Qt.callLater(daemon._loadSettings);
+        }
+    }
+
     Connections {
         target: daemon._isNiri ? NiriService : null
 

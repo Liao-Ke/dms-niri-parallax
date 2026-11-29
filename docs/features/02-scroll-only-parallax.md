@@ -1,6 +1,6 @@
 # 仅屏幕滚动时触发视差
 
-**日期：** 2026-11-29 · **状态：** 仓库实现、niri 补丁、单屏隔离验收与现用插件安装完成；系统 niri 补丁包受管理员权限限制尚未安装，现用开关保持默认关闭。
+**日期：** 2026-11-29 · **状态：** 仓库实现、niri 补丁、单屏隔离验收与首轮现用插件安装完成；重启后的设置同步修复已通过离屏回归，尚未更新现用插件。系统补丁的首次安装记录见[验收与安装](#验收与安装)，后续重启问题见[重启后恢复设置](#重启后恢复设置)。
 
 ## 目标与范围
 
@@ -63,6 +63,17 @@ cargo check --locked -p niri
 - 日志位于独立源码的 `.build/layout-tests.log`、`.build/ipc-tests.log`、`.build/ipc-schema-tests.log` 和 `.build/default-check.log`。本次验证设置 `CARGO_HOME`、`CARGO_TARGET_DIR` 指向上述缓存，并设置 `CARGO_PROFILE_DEV_DEBUG=0`、`CARGO_PROFILE_TEST_DEBUG=0` 和 `CARGO_BUILD_JOBS=2`。
 
 **剩余门禁：** 单屏隔离验收与现用插件加载检查结果见下节；系统 niri 补丁安装、重新登录后的现用新模式验证、多屏及用户视觉确认尚未完成。
+
+## 重启后恢复设置
+
+**日期：** 2026-11-29 · **状态：** 仓库修复与离屏回归完成；现用插件更新、真实重启验收待单独授权。
+
+- **目标与范围：** 修复用户报告的电脑重启后“仅屏幕滚动时视差”失效、手动重新开关才恢复的问题。现用 `plugin_settings.json` 中 `scrollOnly` 已保存为 `true`，现用后台源码与修复前仓库一致；本轮没有改动现用插件或桌面配置。
+- **复现与根因：** 现用 DMS `v2.1.0-379-gb9298fe07` 的 `SettingsData.parsePluginSettings()` 读取文件时更新 `pluginSettings`，不发出 `PluginService.pluginDataChanged`；后者由 `savePluginData()` 等插件保存操作发出。后台原先只在创建、服务替换或插件保存通知时读取设置。离屏测试复现：后台先创建、保存设置随后到达时，`_scrollOnly` 仍为 `false`；设置先到或手动开关则正常。设置被移除时也无法同步默认值。
+- **核心实现：** [`ParallaxDaemon.qml`](../../NiriParallax/ParallaxDaemon.qml) 补充监听 `SettingsData.pluginSettingsChanged`，经 `Qt.callLater()` 合并后重新读取设置。复用现有加载函数、严格布尔校验和模式切换处理，不增加定时器、轮询、IPC 连接或设置写入。
+- **影响与取舍：** 冷启动和文件重载都能同步开关；其他插件设置变更也会触发一次读取，但值不变时不会清空滚动历史。仍依赖现用 DMS 的 `SettingsData.pluginSettings` 接口，未改动 niri 补丁、壁纸渲染、图层或设置界面。
+- **验证：** 新增 [`tst_DaemonSettings.qml`](../../tests/tst_DaemonSettings.qml)，直接读取仓库后台源码，仅隔离桌面服务和图层。修复前得到 `10` 项通过、`2` 项失败，失败项为设置晚到及移除设置；修复后增加无关设置重载不重置取景的用例，启动设置专项 `13` 项全部通过。完整 `tests/` 在 Qt `6.12.1` 软件离屏环境运行：`93` 项通过，`0` 失败、`0` 跳过；`qmllint -W 0` 检查全部测试和图片组件通过。运行命令见[离屏自动测试](01-wallpaper-parallax.md#验证方式)，新增环境变量允许测试读取本地后台源码。
+- **已知限制：** 当前证据证明上述初始化顺序会丢失设置同步，尚未在真实开机过程中观测事件顺序，也未执行隔离桌面或真实重启验收。代码修复通过不等于现用安装或用户验收完成。
 
 ## 验收与安装
 

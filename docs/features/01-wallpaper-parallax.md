@@ -16,6 +16,7 @@
   scratch=$(mktemp -d)
   env -i PATH="$PATH" HOME="$scratch" XDG_RUNTIME_DIR="$scratch" \
     GSETTINGS_BACKEND=memory QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
+    QML_XHR_ALLOW_FILE_READ=1 \
     /usr/lib/qt6/bin/qmltestrunner -input "$PWD/tests"
   ```
 

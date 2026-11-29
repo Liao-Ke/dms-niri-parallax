@@ -9,6 +9,7 @@
 | 启动后纯色、重新选图才恢复 | [缩放重载根因、验证与现用安装](../features/01-wallpaper-parallax.md#启动时沿用原壁纸)（已实装并通过视觉确认） |
 | 概览背景模糊的范围与验证状态 | [概览背景模糊](../features/01-wallpaper-parallax.md#概览背景模糊) · [主壁纸与背板接入](../arch/01-dms-integration.md#架构与职责) |
 | 仅屏幕滚动时视差、默认关闭的开关及 niri 补丁 | [滚动门禁](../features/02-scroll-only-parallax.md) · [验收与安装进度](../features/02-scroll-only-parallax.md#验收与安装)（插件已安装，系统补丁待管理员执行） |
+| 重启后“仅屏幕滚动时视差”失效，重新开关才恢复 | [设置加载顺序、修复与验证](../features/02-scroll-only-parallax.md#重启后恢复设置)（离屏回归通过，现用更新待授权） |
 | 定位接入取舍与版本证据 | [接入方案](../arch/01-dms-integration.md) |
 | 继续隔离验证或恢复原生壁纸 | [阶段门禁](../arch/01-dms-integration.md#阶段门禁与回滚) · [回退步骤](../arch/01-dms-integration.md#回退步骤) |
 | 确认本轮授权和工程边界 | [项目规则](../../AGENTS.md) |
