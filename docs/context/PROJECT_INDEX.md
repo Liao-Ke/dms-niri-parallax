@@ -7,7 +7,7 @@
 | 核对功能边界或用户验收 | [PRD](../prd/01-wallpaper-parallax.md) |
 | 定位插件入口、实测结果与试用说明 | [功能记录](../features/01-wallpaper-parallax.md) · [插件清单](../../NiriParallax/plugin.json) |
 | 启动后纯色、重新选图才恢复 | [缩放重载根因、验证与现用安装](../features/01-wallpaper-parallax.md#启动时沿用原壁纸)（已实装并通过视觉确认） |
-| 概览背景模糊及默认开启的配置开关 | [概览模糊开关](../features/01-wallpaper-parallax.md#概览模糊开关) · [概览背景模糊](../features/01-wallpaper-parallax.md#概览背景模糊) · [主壁纸与背板接入](../arch/01-dms-integration.md#架构与职责)（开关已完成仓库与离屏验证，未安装到现用 DMS） |
+| 概览背景模糊及默认开启的配置开关 | [概览模糊开关](../features/01-wallpaper-parallax.md#概览模糊开关) · [概览背景模糊](../features/01-wallpaper-parallax.md#概览背景模糊) · [主壁纸与背板接入](../arch/01-dms-integration.md#架构与职责)（44 项单屏隔离验收及现用设置页、重启恢复检查通过，已实装并保持开启） |
 | 仅屏幕滚动时视差、默认关闭的开关及 niri 补丁 | [滚动门禁](../features/02-scroll-only-parallax.md) · [首轮验收与安装](../features/02-scroll-only-parallax.md#验收与安装) · [现用核验](../features/02-scroll-only-parallax.md#重启后恢复设置)（插件与系统补丁均已启用） |
 | 重启后“仅屏幕滚动时视差”失效，重新开关才恢复 | [设置加载顺序、修复与验证](../features/02-scroll-only-parallax.md#重启后恢复设置)（现用修复已安装，电脑重启验收待用户确认） |
 | 仅当前工作区视差、默认共享及关闭时释放资源 | [工作区背景与阶段门禁](../features/03-current-workspace-parallax.md) · [32 项隔离验收](../features/03-current-workspace-parallax.md#隔离验收与安装产物) · [部署状态](../features/03-current-workspace-parallax.md#现用部署状态)（插件已安装；niri 包待本机提权安装并重新登录） |
