@@ -1,3 +1,5 @@
+pragma ComponentBehavior: Bound
+
 import QtQuick
 import QtTest
 
@@ -75,6 +77,28 @@ TestCase {
         function dismissCategory(category) {}
     }
 
+    QtObject {
+        id: videoState
+
+        function isVideo(path) {
+            return path.endsWith(".mp4");
+        }
+    }
+
+    QtObject {
+        id: sessionState
+
+        property string wallpaperPath: "/tmp/wallpaper.png"
+        property bool perModeWallpaper: false
+        property bool isLightMode: false
+        signal monitorWallpaperFillModesChanged()
+        signal perMonitorWallpaperChanged()
+
+        function getMonitorWallpaper(outputName) {
+            return wallpaperPath;
+        }
+    }
+
     function init() {
         failOnWarning(/ReferenceError|TypeError|Binding loop|Unable to assign|Cannot assign/);
         currentPluginService = pluginServiceState;
@@ -83,8 +107,12 @@ TestCase {
         settingsState.pluginSettings = {};
         compositorState.isNiri = true;
         toastState.errors = 0;
+        sessionState.wallpaperPath = "/tmp/wallpaper.png";
+        sessionState.perModeWallpaper = false;
+        sessionState.isLightMode = false;
         niriState.inOverview = false;
         backdropWindows = [];
+        earlyBackdropSource = false;
         niriState.allWorkspaces = [
             { id: 10, output: "DP-1", active_window_id: 11, is_active: true }
         ];
@@ -142,7 +170,9 @@ TestCase {
             CompositorService: "compositorState",
             NiriService: "niriState",
             ShellLayout: "shellLayoutState",
-            ToastService: "toastState"
+            ToastService: "toastState",
+            SessionData: "sessionState",
+            VideoWallpaperService: "videoState"
         };
         for (const serviceName of Object.keys(services)) {
             source = source.replace(new RegExp("\\b" + serviceName + "\\b", "g"),
@@ -613,6 +643,21 @@ TestCase {
         tryCompare(daemonInstance, "_announcedWorkspaceUnavailable", false);
     }
 
+    function test_videoDoesNotRequireWorkspacePatch() {
+        sessionState.wallpaperPath = "/tmp/wallpaper.mp4";
+        settingsState.pluginSettings = { niriParallax: { currentWorkspaceOnly: true } };
+        createDaemon();
+        compare(daemonInstance._currentWorkspaceOnly, true);
+        compare(daemonInstance._workspaceMode, false);
+        compare(toastState.errors, 0);
+        sessionState.wallpaperPath = "/tmp/wallpaper.png";
+        daemonInstance._updateProgress();
+        compare(toastState.errors, 1);
+        sessionState.wallpaperPath = "/tmp/wallpaper.mp4";
+        daemonInstance._updateProgress();
+        compare(daemonInstance._announcedWorkspaceUnavailable, false);
+    }
+
     function test_workspaceTogglePreservesScrollBaseline() {
         enableWorkspaceCapability();
         settingsState.pluginSettings = { niriParallax: { scrollOnly: true } };
@@ -651,6 +696,83 @@ TestCase {
     }
 
     Component {
+        id: backdropSourceComponent
+
+        Item {
+            id: nativeBackdrop
+
+            property string source: "/unready-poster.png"
+            readonly property string displaySource: source
+            property int regenerations: 0
+
+            function regenerate() {
+                ++regenerations;
+            }
+
+            Connections {
+                target: sessionState
+
+                function onIsLightModeChanged() {
+                    if (sessionState.perModeWallpaper)
+                        nativeBackdrop.source = sessionState.wallpaperPath;
+                }
+                function onMonitorWallpaperFillModesChanged() {
+                    nativeBackdrop.regenerate();
+                }
+                function onPerMonitorWallpaperChanged() {
+                    nativeBackdrop.regenerate();
+                }
+            }
+        }
+    }
+
+    Component {
+        id: displayedSourceComponent
+
+        QtObject {
+            property string displayedPath: "file:///tmp/previous-poster.png"
+        }
+    }
+
+    function test_blurredBackdropUsesSuccessfullyDisplayedSource_data() {
+        return [{ tag: "late-root", createEarly: false }, { tag: "existing-root", createEarly: true }];
+    }
+
+    function test_blurredBackdropUsesSuccessfullyDisplayedSource(row) {
+        earlyBackdropSource = row.createEarly;
+        const window = startOverview({ overviewBlur: true });
+        const content = row.createEarly ? window.contentItem.children[0]
+            : createTemporaryObject(backdropSourceComponent, window.contentItem);
+        verify(content);
+        const layer = createTemporaryObject(displayedSourceComponent, suite);
+        daemonInstance.wallpaperLayers = { instances: [{
+            outputName: "DP-1", layers: [layer]
+        }] };
+        tryCompare(content, "source", layer.displayedPath);
+        sessionState.wallpaperPath = "/tmp/next-video.mp4";
+        wait(0);
+        compare(content.source, "file:///tmp/previous-poster.png");
+        layer.displayedPath = "file:///tmp/new-ready-poster.png";
+        tryCompare(content, "source", layer.displayedPath);
+        sessionState.wallpaperPath = "";
+        sessionState.perModeWallpaper = true;
+        sessionState.isLightMode = true;
+        compare(content.source, layer.displayedPath);
+        compare(content.regenerations, 0);
+        sessionState.monitorWallpaperFillModesChanged();
+        sessionState.perMonitorWallpaperChanged();
+        compare(content.regenerations, 2);
+        backdropWindows = [];
+        tryCompare(daemonInstance._overviewSources, "count", 0);
+        const restored = Array.from(content.data).find(
+            entry => entry instanceof Connections && entry.target === sessionState);
+        verify(restored);
+        tryCompare(restored, "enabled", true);
+        sessionState.isLightMode = false;
+        compare(content.source, "");
+    }
+
+    Component {
         id: backdropWindowComponent
 
         QtObject {
@@ -662,9 +784,13 @@ TestCase {
         }
     }
 
+    property bool earlyBackdropSource: false
+
     function startOverview(properties = {}) {
         const window = createTemporaryObject(backdropWindowComponent, suite);
         verify(window);
+        if (earlyBackdropSource)
+            verify(createTemporaryObject(backdropSourceComponent, window.contentItem));
         backdropWindows = [window];
         settingsState.screenPreferences = { wallpaper: [] };
         settingsState.pluginSettings = {

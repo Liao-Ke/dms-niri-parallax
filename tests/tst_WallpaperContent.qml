@@ -27,6 +27,33 @@ TestCase {
     }
 
     Component {
+        id: contentLoaderComponent
+
+        Item {
+            id: contentHost
+
+            property bool contentActive: false
+            property int liveContents: 0
+            property Loader contentLoader: Loader {
+                active: contentHost.contentActive
+                sourceComponent: Component {
+                    Plugin.WallpaperContent {
+                        width: 400
+                        height: 200
+                        wallpaperPath: suite.fixture("split.xpm")
+                        fillMode: "Fill"
+                        targetProgress: 0.5
+                        animate: false
+
+                        Component.onCompleted: ++contentHost.liveContents
+                        Component.onDestruction: --contentHost.liveContents
+                    }
+                }
+            }
+        }
+    }
+
+    Component {
         id: startupWindowComponent
 
         Window {
@@ -69,6 +96,115 @@ TestCase {
         verify(image.x <= 0 && image.x + image.width >= wallpaper.width);
         verify(image.y <= 0 && image.y + image.height >= wallpaper.height);
         fuzzyCompare(image.width / image.height, imageRatio, 0.00001);
+    }
+
+    function test_loaderTeardownHasNoContextWarnings_data() {
+        return [
+            { tag: "immediate", settle: false, pending: "" },
+            { tag: "after-ready", settle: true, pending: "" },
+            { tag: "pending-reload", settle: true, pending: "request" },
+            { tag: "pending-finish", settle: false, pending: "finish" }
+        ];
+    }
+
+    function test_loaderTeardownHasNoContextWarnings(row) {
+        failOnWarning(/Cannot create a component in an invalid context/);
+        const host = createTemporaryObject(contentLoaderComponent, suite);
+        verify(host);
+        host.contentActive = true;
+        verify(host.contentLoader.item);
+        if (row.settle)
+            tryCompare(host.contentLoader.item, "preflightReady", true, 1000);
+        const wallpaper = host.contentLoader.item;
+        if (row.pending === "request") {
+            wallpaper.wallpaperPath = fixture("portrait.xpm");
+            verify(!wallpaper.preflightReady);
+        } else if (row.pending === "finish") {
+            wallpaper._startLoad();
+            verify(wallpaper._candidateImage);
+            wallpaper._candidateImage.asynchronous = false;
+            wallpaper._candidateImage.source = "";
+            wallpaper._candidateImage.source = fixture("split.xpm");
+            compare(wallpaper._candidateImage.status, Image.Ready);
+            verify(!wallpaper.preflightReady);
+        }
+        host.contentActive = false;
+        wait(30);
+        compare(host.contentLoader.item, null);
+        tryCompare(host, "liveContents", 0);
+    }
+
+    function test_loaderRapidReloadOnlyKeepsLatestContent() {
+        failOnWarning(/Cannot create a component in an invalid context|ReferenceError|TypeError/);
+        const host = createTemporaryObject(contentLoaderComponent, suite);
+        verify(host);
+        for (let iteration = 0; iteration < 3; ++iteration) {
+            host.contentActive = true;
+            verify(host.contentLoader.item);
+            host.contentLoader.item.wallpaperPath = fixture("portrait.xpm");
+            host.contentActive = false;
+        }
+        host.contentActive = true;
+        const wallpaper = host.contentLoader.item;
+        verify(wallpaper);
+        wallpaper.wallpaperPath = fixture("panorama.xpm");
+        tryCompare(wallpaper, "preflightReady", true);
+        compare(wallpaper.displayedPath, fixture("panorama.xpm"));
+        compare(host.contentLoader.item, wallpaper);
+        tryCompare(host, "liveContents", 1);
+        host.contentActive = false;
+        tryCompare(host, "liveContents", 0);
+    }
+
+    function test_readyCandidateWaitsForDeferredFinish() {
+        const wallpaper = loadWallpaper();
+        const oldImage = wallpaper._displayedImage;
+        const oldPath = wallpaper.displayedPath;
+        const oldRect = wallpaper.imageRect;
+        wallpaper.wallpaperPath = fixture("portrait.xpm");
+        wallpaper._startLoad();
+        const candidate = wallpaper._candidateImage;
+        verify(candidate);
+
+        // 同步完成解码，验证 statusChanged 不会在帧数更新前直接提升候选图。
+        candidate.asynchronous = false;
+        candidate.source = "";
+        candidate.source = fixture("portrait.xpm");
+        compare(candidate.status, Image.Ready);
+        verify(!wallpaper.preflightReady);
+        compare(wallpaper._displayedImage, oldImage);
+        compare(wallpaper.displayedPath, oldPath);
+        compare(wallpaper.imageRect, oldRect);
+        tryCompare(wallpaper, "preflightReady", true);
+        compare(wallpaper._displayedImage, candidate);
+        compare(wallpaper.displayedPath, fixture("portrait.xpm"));
+        compare(wallpaper.imageRect, Qt.rect(candidate.x, candidate.y, candidate.width, candidate.height));
+    }
+
+    function test_deferredFinishRejectsMultipleFramesAndKeepsOldImage() {
+        const wallpaper = loadWallpaper();
+        const oldImage = wallpaper._displayedImage;
+        const oldPath = wallpaper.displayedPath;
+        const oldRect = wallpaper.imageRect;
+        wallpaper.wallpaperPath = fixture("portrait.xpm");
+        wallpaper._startLoad();
+        const candidate = wallpaper._candidateImage;
+        verify(candidate);
+
+        // 在候选图边界注入双帧 GIF，验证路径检查之后仍会拒绝多帧解码结果。
+        candidate.source = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAAAAAAALAAAAAABAAEAAAICRAEAIfkEAAAAAAAsAAAAAAEAAQAAAgJEAQA7";
+        compare(wallpaper._displayedImage, oldImage);
+        tryCompare(wallpaper, "preflightError", "不支持多帧图片");
+        verify(!wallpaper.preflightReady);
+        compare(wallpaper._candidateImage, null);
+        compare(wallpaper._displayedImage, oldImage);
+        compare(wallpaper.displayedPath, oldPath);
+        compare(wallpaper.imageRect, oldRect);
+
+        wallpaper.wallpaperPath = fixture("panorama.xpm");
+        tryCompare(wallpaper, "preflightReady", true);
+        compare(wallpaper.preflightError, "");
+        compare(wallpaper.displayedPath, fixture("panorama.xpm"));
     }
 
     function test_hiddenWallpaperPreflightAndResize() {

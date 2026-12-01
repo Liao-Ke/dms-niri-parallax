@@ -151,7 +151,9 @@ Item {
             daemon._clearWorkspaceProgress();
 
         const workspaceUnavailable = daemon._currentWorkspaceOnly
-            && workspaces.length > 0 && !daemon._workspaceMode;
+            && workspaces.length > 0 && !daemon._workspaceMode
+            && workspaces.some(workspace => workspace.output && !VideoWallpaperService.isVideo(
+                SessionData.getMonitorWallpaper(workspace.output) || ""));
         if (workspaceUnavailable && !daemon._announcedWorkspaceUnavailable) {
             ToastService.showError("Niri Parallax 缺少工作区背景接口",
                 "当前继续共用每屏背景。安装配套 niri 工作区背景补丁后才能启用独立取景。",
@@ -256,6 +258,54 @@ Item {
         }
     }
 
+    // 原生模糊背板遇到空封面会清空缓存，只向它提交主壁纸已成功解码的来源。
+    property Instantiator _overviewSources: Instantiator {
+        model: daemon._overviewBlur ? overviewBackground.item?.instances ?? [] : []
+
+        delegate: Binding {
+            id: overviewSource
+
+            required property var modelData
+            readonly property var output: Array.from(wallpaperLayers.instances).find(
+                entry => entry.outputName === modelData.screen.name)
+            property var sessionConnection: null
+
+            onTargetChanged: _findSessionConnection()
+            Component.onCompleted: _findSessionConnection()
+
+            function _findSessionConnection(): void {
+                sessionConnection = Array.from(target?.data ?? []).find(
+                    entry => entry instanceof Connections && entry.target === SessionData) ?? null;
+            }
+
+            target: Array.from(modelData.contentItem?.children ?? []).find(
+                child => typeof child.regenerate === "function") ?? null
+            property: "source"
+            value: output?.layers.find(layer => layer.displayedPath)?.displayedPath ?? ""
+            when: target !== null
+            restoreMode: Binding.RestoreBinding
+
+            // 原生明暗模式回调会直接写空 source；来源改由已解码图片驱动，保留尺寸重算信号。
+            property Binding sessionConnectionGate: Binding {
+                target: overviewSource.sessionConnection
+                property: "enabled"
+                value: false
+                when: target !== null
+                restoreMode: Binding.RestoreBindingOrValue
+            }
+            property Connections monitorChanges: Connections {
+                target: SessionData
+
+                function onMonitorWallpaperFillModesChanged(): void {
+                    overviewSource.target?.regenerate();
+                }
+                function onPerMonitorWallpaperChanged(): void {
+                    overviewSource.target?.regenerate();
+                }
+            }
+        }
+    }
+
     Variants {
         id: wallpaperLayers
 
@@ -276,11 +326,16 @@ Item {
             wallpaperPath: outputName ? SessionData.getMonitorWallpaper(outputName) || "" : ""
             fillMode: outputName ? SessionData.getMonitorWallpaperFillMode(outputName) : ""
             isVideoSource: VideoWallpaperService.isVideo(wallpaperPath)
+            readonly property string videoPoster: isVideoSource
+                ? SessionData.getMonitorWallpaperImage(outputName) || "" : ""
+            readonly property bool videoPosterPending: isVideoSource
+                && VideoWallpaperService.framePending(wallpaperPath)
             layerComponent: backgroundLayer
 
             onPreflightReadyChanged: Qt.callLater(daemon._checkOutputs)
             onPreflightErrorChanged: Qt.callLater(daemon._checkOutputs)
             onActiveWorkspaceOnlyChanged: Qt.callLater(daemon._clearWorkspaceProgress)
+            onWallpaperPathChanged: Qt.callLater(daemon._updateProgress)
         }
     }
 
@@ -294,6 +349,7 @@ Item {
             required property var workspaceId
             required property string layerNamespace
             readonly property bool preflightReady: wallpaper.preflightReady && !_surfaceFailed
+            readonly property string displayedPath: wallpaper.displayedPath
             readonly property string preflightError: {
                 return _surfaceFailed ? "背景图层被关闭或无法绘制" : wallpaper.preflightError;
             }
@@ -334,13 +390,24 @@ Item {
                     backgroundWindow._surfaceFailed = true;
             }
 
-            WallpaperContent {
+            WallpaperMedia {
                 id: wallpaper
 
                 anchors.fill: parent
                 wallpaperPath: backgroundWindow.wallpaperOutput.wallpaperPath
                 fillMode: backgroundWindow.wallpaperOutput.fillMode
                 isVideoSource: backgroundWindow.wallpaperOutput.isVideoSource
+                posterPath: backgroundWindow.wallpaperOutput.videoPoster
+                posterPending: backgroundWindow.wallpaperOutput.videoPosterPending
+                playbackEnabled: backgroundWindow.visible && backgroundWindow.workspaceId === null
+                shouldPlay: playbackEnabled && !NiriService.inOverview
+                    && !IdleService.isShellLocked && !IdleService.monitorsOff
+                    && !CompositorService.fullscreenToplevelOnScreen(backgroundWindow.screen)
+                    && !(SettingsData.pauseVideoWallpaperOnBattery
+                        && BatteryService.batteryAvailable && !BatteryService.isPluggedIn)
+                showPoster: NiriService.inOverview === true
+                advanceOnEnd: isVideoSource && WallpaperCyclingService.advancesOnVideoEnd(
+                    backgroundWindow.wallpaperOutput.outputName)
                 blurEnabled: backgroundWindow.visible && daemon._mainWallpaperBlurActive
                 targetProgress: {
                     const output = backgroundWindow.wallpaperOutput;
@@ -348,6 +415,21 @@ Item {
                         : output.workspaceProgress?.get(backgroundWindow.workspaceId) ?? Parallax.centerProgress;
                 }
                 animate: backgroundWindow.visible
+
+                onVideoEnded: WallpaperCyclingService.handleVideoEnded(
+                    backgroundWindow.wallpaperOutput.outputName)
+                onPlaybackErrorChanged: {
+                    const category = daemon._noticeCategory + "-video-"
+                        + backgroundWindow.wallpaperOutput.outputName;
+                    if (playbackError) {
+                        console.warn("Niri Parallax 视频播放失败：", playbackError);
+                        ToastService.showError("Niri Parallax 已显示视频封面",
+                            backgroundWindow.wallpaperOutput.outputName + "：" + playbackError,
+                            "", category);
+                    } else {
+                        ToastService.dismissCategory(category);
+                    }
+                }
             }
         }
     }

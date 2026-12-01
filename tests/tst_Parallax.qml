@@ -59,6 +59,13 @@ TestCase {
         compare(request.url, undefined);
     }
 
+    function test_localVideoPathUsesSameValidation() {
+        compare(Parallax.localFileRequest("/tmp/视频 #%.mp4", "Fill").url,
+            "file:///tmp/%E8%A7%86%E9%A2%91%20%23%25.mp4");
+        for (const row of test_unsupportedRequest_data())
+            verify(Parallax.localFileRequest(row.path, row.mode).error, row.tag);
+    }
+
     function test_preflightRequiresEveryCurrentOutput() {
         const primary = { name: "DP-1" };
         const secondary = { name: "DP-2" };

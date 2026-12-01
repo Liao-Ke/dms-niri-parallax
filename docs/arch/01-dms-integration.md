@@ -31,6 +31,8 @@
 
 以下包含主壁纸、模糊/清晰背板及可选概览双向视差的仓库架构；各功能的隔离验收与现用部署状态以对应功能记录为准。
 
+`0.6.0` 增加视频媒体容器：封面继续经原图片组件预检和显示，视频通过独立 URL 加载的 Qt Multimedia 组件覆盖在相同取景区域。复用 DMS 的 `VideoWallpaperService`、`WallpaperCyclingService` 与暂停状态；没有复制上游播放器，因为其接口未提供首帧和解码错误状态，不能满足插件的可诊断降级。视频固定每屏共享，静态图继续支持工作区独立模式；概览暂停视频并展示封面，退出续播。取舍、验证与阶段状态以[视频壁纸记录](../features/06-video-wallpaper.md)为准。
+
 ```text
 niri EventStream -> DMS NiriService -> 每屏活动列 ----┐
                                                      v

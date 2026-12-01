@@ -1,8 +1,10 @@
 # DMS Niri Parallax
 
-在 niri 上用普通 DMS 后台插件绘制随活动窗口列横移的静态壁纸，不改 DMS 本体。继续用 DMS 选图和定时轮换，概览背板按设置显示模糊或清晰的壁纸；工作区主壁纸默认清晰，可单独开启概览时模糊。主壁纸的原生换图转场不生效。完整取舍见[功能范围](docs/prd/01-wallpaper-parallax.md#范围)。
+在 niri 上用普通 DMS 后台插件绘制随活动窗口列横移的图片和视频壁纸，不改 DMS 本体。继续用 DMS 选壁纸和定时轮换，概览背板按设置显示模糊或清晰的静态画面；工作区主壁纸默认清晰，可单独开启概览时模糊。主壁纸的原生换图转场不生效。完整取舍见[功能范围](docs/prd/01-wallpaper-parallax.md#范围)。
 
-**当前阶段：`0.5.0` 已通过主壁纸概览模糊的[42 项单屏隔离验收](docs/features/05-overview-wallpaper-blur.md#隔离桌面验收)并安装到本机 DMS，新开关保持关闭；物理多屏等整体验收仍未完成。** 插件目录为 [`NiriParallax/`](NiriParallax/plugin.json)；仅支持 niri 和本地静态 `Fill` 壁纸。
+**当前阶段：仓库 `0.6.0` 已完成视频壁纸实现、离屏回归及软件图形验证，尚未隔离桌面验收或安装；本机仍沿用已安装的 `0.5.0`。** 插件目录为 [`NiriParallax/`](NiriParallax/plugin.json)；仅支持 niri、本地文件和 `Fill`。视频支持范围、验证证据及待验收项见[视频壁纸记录](docs/features/06-video-wallpaper.md)。
+
+视频始终每屏共享一个播放器，不受“仅当前工作区视差”影响；切回静态图恢复原设置。概览显示视频封面，退出后继续播放。视频和静态图可按屏混用，锁屏、关屏、全屏与电池暂停沿用 DMS 状态。首次使用前必须完成[视频验收门禁](docs/prd/03-video-wallpaper.md#阶段门禁)。
 
 插件设置提供默认关闭的“仅屏幕滚动时视差”开关；开启后需要支持滚动信号的 niri。接口依赖、补丁与验证状态见[功能记录](docs/features/02-scroll-only-parallax.md)。
 

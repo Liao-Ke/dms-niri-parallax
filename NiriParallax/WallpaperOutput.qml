@@ -34,17 +34,20 @@ Item {
         }
         return "";
     }
+    // 视频始终请求单屏共享背景，保留已保存的工作区独立设置。
+    readonly property bool _requestedWorkspaceOnly: currentWorkspaceOnly && !isVideoSource && workspaces.length > 0
     property bool _activeWorkspaceOnly: false
     property var _layers: new Map()
     property string _creationError: ""
 
     onCurrentWorkspaceOnlyChanged: Qt.callLater(output._syncLayers)
+    onIsVideoSourceChanged: Qt.callLater(output._syncLayers)
     onWorkspacesChanged: Qt.callLater(output._syncLayers)
     onLayerComponentChanged: Qt.callLater(output._syncLayers)
     Component.onCompleted: Qt.callLater(output._syncLayers)
 
     function _wantedLayers(): list<var> {
-        if (!output.currentWorkspaceOnly || output.workspaces.length === 0)
+        if (!output._requestedWorkspaceOnly)
             return [{ key: "shared", workspaceId: null, namespace: "dms-niri-parallax" }];
         return output.workspaces.map(workspace => ({
             key: workspace.background_namespace,
@@ -77,7 +80,7 @@ Item {
         }
 
         const ready = wanted.every(spec => nextLayers.get(spec.key)?.preflightReady);
-        const nextScoped = output.currentWorkspaceOnly && output.workspaces.length > 0;
+        const nextScoped = output._requestedWorkspaceOnly;
         if (ready)
             output._activeWorkspaceOnly = nextScoped;
 

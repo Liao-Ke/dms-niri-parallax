@@ -1,0 +1,187 @@
+pragma ComponentBehavior: Bound
+
+import QtQuick
+import QtTest
+import QtMultimedia
+import "@PLUGIN_URL@" as Plugin
+
+TestCase {
+    id: suite
+
+    name: "VideoRuntime"
+    when: windowShown
+    width: 400
+    height: 200
+    visible: true
+
+    Component {
+        id: playerComponent
+
+        Plugin.VideoWallpaperPlayer {
+            width: 400
+            height: 200
+        }
+    }
+
+    Component {
+        id: mediaComponent
+
+        Plugin.WallpaperMedia {
+            width: 400
+            height: 200
+            wallpaperPath: String(Qt.resolvedUrl("sample.mp4"))
+            posterPath: String(Qt.resolvedUrl("poster.png"))
+            isVideoSource: true
+            fillMode: "Fill"
+            targetProgress: 0.5
+            animate: false
+            playbackEnabled: true
+            shouldPlay: true
+        }
+    }
+
+    Component {
+        id: endedSpy
+
+        SignalSpy {
+            signalName: "ended"
+        }
+    }
+
+    function init() {
+        failOnWarning(/ReferenceError|TypeError|Binding loop|Unable to assign|Cannot assign/);
+    }
+
+    function createPlayer(filename, advance = false) {
+        const player = createTemporaryObject(playerComponent, suite, {
+            source: Qt.resolvedUrl(filename),
+            shouldPlay: true,
+            advanceOnEnd: advance
+        });
+        verify(player);
+        return player;
+    }
+
+    function test_realFormatsDecodeFrames_data() {
+        return [{ tag: "h264-mp4", filename: "sample.mp4" },
+            { tag: "vp9-webm", filename: "sample.webm" }];
+    }
+
+    function test_realFormatsDecodeFrames(row) {
+        const player = createPlayer(row.filename);
+        tryCompare(player, "frameReady", true, 10000);
+        tryCompare(player, "playing", true);
+        verify(player.position >= 0);
+        compare(player.errorString, "");
+        const backend = Array.from(player.data).find(child =>
+            child instanceof MediaPlayer);
+        verify(backend);
+        compare(backend.audioOutput, null);
+        compare(backend.loops, MediaPlayer.Infinite);
+        compare(backend.activeSubtitleTrack, -1);
+    }
+
+    function test_pauseResumesSameTimeline() {
+        const player = createPlayer("sample.mp4");
+        tryCompare(player, "frameReady", true, 10000);
+        tryVerify(() => player.position > 250);
+        player.shouldPlay = false;
+        tryCompare(player, "playing", false);
+        const position = player.position;
+        wait(250);
+        compare(player.position, position);
+        verify(player.frameReady);
+        player.shouldPlay = true;
+        tryCompare(player, "playing", true);
+        tryVerify(() => player.position > position);
+    }
+
+    function test_loopContinuesWithoutEndedNotification() {
+        const player = createPlayer("sample.mp4");
+        const spy = createTemporaryObject(endedSpy, suite, { target: player });
+        tryCompare(player, "frameReady", true, 10000);
+        tryVerify(() => player.position > 1200);
+        tryVerify(() => player.position < 700, 5000);
+        verify(player.playing);
+        compare(spy.count, 0);
+    }
+
+    function test_playOnceForwardsEndAndCanPause() {
+        const player = createPlayer("sample.webm", true);
+        const spy = createTemporaryObject(endedSpy, suite, { target: player });
+        tryCompare(player, "frameReady", true, 10000);
+        spy.wait(6000);
+        compare(spy.count, 1);
+        player.shouldPlay = false;
+        tryCompare(player, "playing", false);
+    }
+
+    function test_missingFileReportsDecodeError() {
+        const player = createPlayer("missing.mp4");
+        tryVerify(() => player.errorString.length > 0, 10000);
+        verify(!player.frameReady);
+        verify(!player.playing);
+    }
+
+    function test_audioOnlyFileFailsAndValidSourceRecovers() {
+        const player = createPlayer("audio-only.mp4");
+        tryVerify(() => player.errorString.length > 0, 10000);
+        tryCompare(player, "playing", false);
+        verify(!player.frameReady);
+        player.source = Qt.resolvedUrl("sample.mp4");
+        tryCompare(player, "errorString", "");
+        tryCompare(player, "frameReady", true, 10000);
+        tryCompare(player, "playing", true);
+    }
+
+    function test_renderedVideoAndOverviewPoster() {
+        if (GraphicsInfo.api === GraphicsInfo.Software)
+            skip("视频像素需要单独的 OpenGL 场景图验证");
+        const media = createTemporaryObject(mediaComponent, suite);
+        verify(media);
+        tryVerify(() => media.player !== null);
+        tryCompare(media.player, "frameReady", true, 10000);
+        tryVerify(() => media.player.position > 650);
+        media.shouldPlay = false;
+        tryCompare(media.player, "playing", false);
+        verify(waitForRendering(media));
+        const frame = grabImage(media);
+        frame.save("@EVIDENCE_DIR@/video-frame.png");
+        media.showPoster = true;
+        verify(waitForRendering(media));
+        const poster = grabImage(media);
+        poster.save("@EVIDENCE_DIR@/video-poster.png");
+        verify(!frame.equals(poster));
+        media.blurEnabled = true;
+        verify(waitForRendering(media));
+        const blurred = grabImage(media);
+        blurred.save("@EVIDENCE_DIR@/video-poster-blurred.png");
+        verify(!poster.equals(blurred));
+        media.blurEnabled = false;
+        verify(waitForRendering(media));
+        verify(grabImage(media).equals(poster));
+    }
+
+    function test_overviewContainerPausesAndUnloads() {
+        const media = createTemporaryObject(mediaComponent, suite);
+        verify(media);
+        tryCompare(media, "preflightReady", true);
+        tryVerify(() => media.player !== null);
+        const player = media.player;
+        tryCompare(player, "frameReady", true, 10000);
+        tryVerify(() => player.position > 250);
+        media.showPoster = true;
+        tryCompare(player, "playing", false);
+        const position = player.position;
+        wait(150);
+        compare(player.position, position);
+        verify(!player.parent.visible);
+        media.showPoster = false;
+        compare(media.player, player);
+        tryCompare(player, "playing", true);
+        tryVerify(() => player.position > position);
+        media.playbackEnabled = false;
+        tryCompare(media, "player", null);
+        verify(media.hasWallpaper);
+    }
+}

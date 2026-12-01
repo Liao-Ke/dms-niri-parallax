@@ -16,6 +16,10 @@ Item {
     required property bool animate
 
     readonly property bool hasWallpaper: _displayedImage !== null
+    readonly property string displayedPath: _displayedImage ? String(_displayedImage.source) : ""
+    readonly property rect imageRect: _displayedImage
+        ? Qt.rect(_displayedImage.x, _displayedImage.y, _displayedImage.width, _displayedImage.height)
+        : Qt.rect(0, 0, 0, 0)
     readonly property bool preflightReady: _readyRequest === _request
     readonly property string preflightError: _request.error ?? _currentLoadError
 
@@ -52,8 +56,25 @@ Item {
         }
     }
 
-    on_RequestChanged: Qt.callLater(content._startLoad)
-    Component.onCompleted: Qt.callLater(content._startLoad)
+    // 延迟任务由内容持有，Loader 卸载时一并失效，避免在无效上下文创建图片。
+    Timer {
+        id: startLoadTimer
+
+        interval: 0
+        repeat: false
+        onTriggered: content._startLoad()
+    }
+
+    Timer {
+        id: finishLoadTimer
+
+        interval: 0
+        repeat: false
+        onTriggered: content._finishLoad()
+    }
+
+    on_RequestChanged: startLoadTimer.restart()
+    Component.onCompleted: startLoadTimer.restart()
 
     // 每次请求独占一个候选图，过期结果永远不能替换已显示的图。
     function _startLoad(): void {
@@ -77,7 +98,7 @@ Item {
         if (!content._candidateImage)
             content._loadError = "无法创建图片加载组件";
         else
-            Qt.callLater(content._finishLoad);
+            finishLoadTimer.restart();
     }
 
     // Qt 在 statusChanged 后更新帧数；合并到下一轮再读取完整解码结果。
@@ -128,7 +149,7 @@ Item {
                 * (content.overscanEnabled ? content._displayProgress : Parallax.centerProgress)
             y: (content.height - height) / 2
 
-            onStatusChanged: Qt.callLater(content._finishLoad)
+            onStatusChanged: finishLoadTimer.restart()
         }
     }
 }

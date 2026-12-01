@@ -40,7 +40,7 @@ PluginSettings {
     ToggleSetting {
         settingKey: "currentWorkspaceOnly"
         label: qsTr("仅当前工作区视差")
-        description: qsTr("开启后各工作区独立取景；关闭后共用每屏背景并释放额外资源。需要配套 niri 补丁。")
+        description: qsTr("静态壁纸开启后各工作区独立取景；关闭后释放额外资源。视频始终共用每屏背景。需要配套 niri 补丁。")
         defaultValue: false
     }
 

@@ -11,14 +11,12 @@ function externalMode(screenPreferences) {
     return Array.isArray(outputs) && outputs.length === 0;
 }
 
-// 把本地路径转成安全的文件 URL；实际格式和帧数交给 Qt 解码器判断。
-function imageRequest(path, fillMode, isVideo = false) {
+// 图片与视频只接受本地路径；所有播放器和封面预检共用相同的路径边界。
+function localFileRequest(path, fillMode) {
     if (fillMode !== "Fill")
         return { error: "只支持 Fill（等比填满）模式" };
-    if (isVideo)
-        return { error: "不支持视频壁纸" };
 
-    const invalidPath = { error: "需要本地静态图片路径" };
+    const invalidPath = { error: "需要本地文件路径" };
     if (typeof path !== "string")
         return invalidPath;
 
@@ -35,6 +33,13 @@ function imageRequest(path, fillMode, isVideo = false) {
     } catch (error) {
         return invalidPath;
     }
+}
+
+// 静态绘制组件不能直接加载视频，调用方须先提供对应的静态封面。
+function imageRequest(path, fillMode, isVideo = false) {
+    if (isVideo)
+        return { error: "不支持视频壁纸" };
+    return localFileRequest(path, fillMode);
 }
 
 // 首次接管须覆盖实际输出列表，不能只检查已经建好的图层。

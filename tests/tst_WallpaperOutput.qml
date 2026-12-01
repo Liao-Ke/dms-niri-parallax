@@ -4,7 +4,8 @@ import QtQuick
 import QtTest
 import "../NiriParallax" as Plugin
 
-// 用真实图片组件验证资源寿命，替换的仅是依赖 Wayland 的窗口外壳。
+// 用静态合成图模拟图片和视频内容，仅验证图层寿命，不加载播放器。
+// 使用真实图片组件，替换的仅是依赖 Wayland 的窗口外壳。
 TestCase {
     id: suite
 
@@ -102,6 +103,184 @@ TestCase {
             tryCompare(suite, "liveLayers", 1);
             compare(outputInstance.layers.length, 1);
         }
+    }
+
+    function test_videoRestoresSavedWorkspaceModeAfterReturningToImage() {
+        outputInstance.currentWorkspaceOnly = true;
+        tryCompare(outputInstance, "activeWorkspaceOnly", true);
+        tryCompare(suite, "liveLayers", 3);
+
+        outputInstance.isVideoSource = true;
+        tryCompare(outputInstance, "activeWorkspaceOnly", false);
+        tryCompare(suite, "liveLayers", 1);
+        compare(outputInstance.currentWorkspaceOnly, true);
+        compare(outputInstance.layers[0].workspaceId, null);
+        compare(outputInstance.layers[0].layerNamespace, "dms-niri-parallax");
+        compare(outputInstance.layers[0].wallpaper.targetProgress, 0.5);
+
+        outputInstance.isVideoSource = false;
+        tryCompare(outputInstance, "activeWorkspaceOnly", true);
+        tryCompare(suite, "liveLayers", 3);
+        compare(outputInstance.currentWorkspaceOnly, true);
+        compare(outputInstance.layers.map(layer => layer.workspaceId), [10, 20, 30]);
+        compare(outputInstance.layers.map(layer => layer.wallpaper.targetProgress), [0, 0.4, 0.8]);
+    }
+
+    function test_videoWorkspaceChangesPreserveSharedLayer() {
+        outputInstance.currentWorkspaceOnly = true;
+        outputInstance.isVideoSource = true;
+        wait(0);
+        tryCompare(suite, "liveLayers", 1);
+        compare(outputInstance.activeWorkspaceOnly, false);
+        const shared = outputInstance.layers[0];
+        const originalImage = shared.wallpaper._displayedImage;
+        const changes = [
+            outputInstance.workspaces.map(workspace =>
+                Object.assign({}, workspace, { is_active: workspace.id === 20 })),
+            outputInstance.workspaces.concat([{
+                id: 40, background_namespace: "dms-niri-parallax-workspace-40"
+            }]),
+            [],
+            [{ id: 50, background_namespace: "dms-niri-parallax-workspace-50" }]
+        ];
+        for (const workspaces of changes) {
+            outputInstance.workspaces = workspaces;
+            wait(0);
+            compare(outputInstance.layers, [shared]);
+            compare(shared.wallpaper._displayedImage, originalImage);
+            compare(outputInstance.currentWorkspaceOnly, true);
+            compare(outputInstance.activeWorkspaceOnly, false);
+            compare(liveLayers, 1);
+        }
+        outputInstance.sharedProgress = 0.8;
+        compare(shared.wallpaper.targetProgress, 0.8);
+        compare(outputInstance.layers, [shared]);
+    }
+
+    function test_quickSourceSwitchCancelsPendingLayers_data() {
+        return [
+            { tag: "image-video-image", startVideo: false },
+            { tag: "video-image-video", startVideo: true }
+        ];
+    }
+
+    function test_quickSourceSwitchCancelsPendingLayers(data) {
+        outputInstance.currentWorkspaceOnly = true;
+        outputInstance.isVideoSource = data.startVideo;
+        wait(0);
+        tryCompare(outputInstance, "activeWorkspaceOnly", !data.startVideo);
+        const originalCount = data.startVideo ? 1 : 3;
+        tryCompare(suite, "liveLayers", originalCount);
+        const originals = outputInstance.layers.slice();
+
+        failedNamespace = data.startVideo
+            ? "dms-niri-parallax-workspace-20" : "dms-niri-parallax";
+        outputInstance.isVideoSource = !data.startVideo;
+        tryCompare(suite, "liveLayers", 4);
+        outputInstance.isVideoSource = data.startVideo;
+        outputInstance.isVideoSource = !data.startVideo;
+        outputInstance.isVideoSource = data.startVideo;
+        tryCompare(suite, "liveLayers", originalCount);
+        compare(outputInstance.layers, originals);
+        compare(outputInstance.activeWorkspaceOnly, !data.startVideo);
+        compare(outputInstance.currentWorkspaceOnly, true);
+        verify(outputInstance.preflightReady);
+        failedNamespace = "";
+        wait(0);
+        compare(outputInstance.layers, originals);
+        compare(liveLayers, originalCount);
+    }
+
+    function test_mixedSourcesStayIndependentAcrossOutputs() {
+        outputInstance.currentWorkspaceOnly = true;
+        tryCompare(outputInstance, "activeWorkspaceOnly", true);
+        tryCompare(suite, "liveLayers", 3);
+        const firstImages = outputInstance.layers.slice();
+        const second = outputComponent.createObject(suite, {
+            modelData: { name: "DP-2" },
+            currentWorkspaceOnly: true,
+            isVideoSource: true,
+            wallpaperPath: String(Qt.resolvedUrl("fixtures/panorama.xpm")),
+            workspaces: [{
+                id: 40, background_namespace: "dms-niri-parallax-workspace-40"
+            }]
+        }) as Plugin.WallpaperOutput;
+        verify(second);
+        try {
+            tryCompare(second, "preflightReady", true);
+            tryCompare(suite, "liveLayers", 4);
+            compare(second.activeWorkspaceOnly, false);
+            compare(second.currentWorkspaceOnly, true);
+            compare(second.layers[0].workspaceId, null);
+            compare(outputInstance.layers, firstImages);
+            const secondVideo = second.layers[0];
+
+            outputInstance.isVideoSource = true;
+            tryCompare(outputInstance, "activeWorkspaceOnly", false);
+            tryCompare(suite, "liveLayers", 2);
+            compare(second.layers, [secondVideo]);
+            const firstVideo = outputInstance.layers[0];
+
+            second.isVideoSource = false;
+            tryCompare(second, "activeWorkspaceOnly", true);
+            tryCompare(suite, "liveLayers", 2);
+            compare(second.layers[0].workspaceId, 40);
+            compare(outputInstance.activeWorkspaceOnly, false);
+            compare(outputInstance.layers, [firstVideo]);
+            const secondImage = second.layers[0];
+
+            outputInstance.isVideoSource = false;
+            tryCompare(outputInstance, "activeWorkspaceOnly", true);
+            tryCompare(suite, "liveLayers", 4);
+            compare(outputInstance.currentWorkspaceOnly, true);
+            compare(second.currentWorkspaceOnly, true);
+            compare(second.layers, [secondImage]);
+        } finally {
+            second.destroy();
+        }
+        tryCompare(suite, "liveLayers", 3);
+    }
+
+    function test_failedSourceTransitionKeepsOldLayersUntilReady_data() {
+        return [
+            { tag: "image-video", startVideo: false },
+            { tag: "video-image", startVideo: true }
+        ];
+    }
+
+    function test_failedSourceTransitionKeepsOldLayersUntilReady(data) {
+        outputInstance.currentWorkspaceOnly = true;
+        outputInstance.isVideoSource = data.startVideo;
+        wait(0);
+        tryCompare(outputInstance, "activeWorkspaceOnly", !data.startVideo);
+        tryCompare(suite, "liveLayers", data.startVideo ? 1 : 3);
+        const originals = outputInstance.layers.slice();
+
+        failedNamespace = data.startVideo
+            ? "dms-niri-parallax-workspace-20" : "dms-niri-parallax";
+        outputInstance.isVideoSource = !data.startVideo;
+        tryCompare(suite, "liveLayers", 4);
+        compare(outputInstance.activeWorkspaceOnly, !data.startVideo);
+        compare(outputInstance.currentWorkspaceOnly, true);
+        verify(!outputInstance.preflightReady);
+        compare(outputInstance.preflightError, "模拟图层失败");
+        for (const layer of originals) {
+            verify(outputInstance.layers.includes(layer));
+            verify(layer.visible);
+        }
+        const replacements = outputInstance.layers.filter(layer => !originals.includes(layer));
+        compare(replacements.length, data.startVideo ? 3 : 1);
+        for (const layer of replacements)
+            verify(!layer.visible);
+
+        failedNamespace = "";
+        tryCompare(outputInstance, "activeWorkspaceOnly", data.startVideo);
+        tryCompare(suite, "liveLayers", data.startVideo ? 3 : 1);
+        compare(outputInstance.layers, replacements);
+        compare(outputInstance.currentWorkspaceOnly, true);
+        verify(outputInstance.preflightReady);
+        for (const layer of replacements)
+            verify(layer.visible);
     }
 
     function test_workspaceUpdatesPreserveExistingLayers() {
