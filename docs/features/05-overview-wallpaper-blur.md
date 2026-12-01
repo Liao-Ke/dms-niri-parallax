@@ -2,7 +2,7 @@
 
 **日期：** 2026-12-01
 
-**状态：** 插件 `0.5.0` 已完成仓库回归、OpenGL 模糊像素、原样后台及原生设置控件验证；未开展隔离桌面验收，未安装到现用 DMS。
+**状态：** 插件 `0.5.0` 已完成仓库回归、42 项隔离桌面验收和本机安装；新开关保持默认关闭，原有设置与壁纸未改动。
 
 ## 目标与范围
 
@@ -25,7 +25,7 @@
 1. 设置测试核对默认关闭、严格布尔值、实时修改、设置和服务晚到、移除恢复、键盘焦点的可访问名称，以及与现有开关独立。
 2. 图片测试核对效果开关、退出后释放、原图及取景保留、换图失败与恢复、隐藏图层和多屏独立性。使用 OpenGL 图形测试检查真实模糊像素、边缘不透明和关闭后恢复清晰。
 3. 运行完整仓库离屏回归、相关 `qmllint` 和 `git diff --check`。软件场景图不能验证模糊着色器像素，须单独记录图形测试的渲染方式与边界。
-4. 整体桌面验收、安装和现用配置修改仍遵循[项目授权边界](../../AGENTS.md)，不能用离屏测试替代真实 niri/DMS 概览与完整重启验收。
+4. 桌面验收、安装和现用配置修改遵循[项目授权边界](../../AGENTS.md)，不能用离屏测试替代真实 niri/DMS 概览与完整重启验收。用户随后明确要求“继续推进：验收、实装”，本轮据此完成下述隔离验收和安装。
 
 ## 验证结果与已知限制
 
@@ -45,4 +45,48 @@
 
 本次有两类辅助环境修正：像素捕获前不再等待没有新帧可提交的静态组件；原生设置测试把新增独立开关纳入了旧子项置灰假设，现已纠正预期。Xvfb 首次启动误选系统 NVIDIA EGL 驱动并失败，显式选择 Mesa 后通过。上述失败不作为通过证据，也未据此修改插件行为。
 
-最终日志为 `logs/regression-software.txt`、`logs/graphics.txt`、`logs/integration.txt`、`logs/settings-native.txt`；原生设置截图为 `narrow-disabled.png`、`narrow-enabled.png`、`wide-enabled.png`。这些辅助文件为本机临时证据，不属于分发插件。物理多屏、真实显卡性能、完整 DMS 重启后的恢复和现用桌面视觉效果尚未验收。
+仓库阶段日志为 `logs/regression-software.txt`、`logs/graphics.txt`、`logs/integration.txt`、`logs/settings-native.txt`；原生设置截图为 `narrow-disabled.png`、`narrow-enabled.png`、`wide-enabled.png`。这些辅助文件为本机临时证据，不属于分发插件。完整 DMS 重启后的恢复已在下一阶段验证；物理多屏与真实显卡性能仍未验收。
+
+## 隔离桌面验收
+
+2026-12-01，按用户授权使用 DMS `v2.1.0-392-g737fe9bff`、`dux-qt-base 0.4.75`、niri `4109fc7c + scrolling-view + workspace-background patches / pkgrel 1.2`，版本与现用桌面一致。运行环境为 headless Weston → 嵌套 niri → 真实 DMS，单个 `1280 × 800` 输出；Qt 通过 Mesa llvmpipe 执行 OpenGL 着色器。
+
+通过 bubblewrap 隔离挂载、进程、网络及会话 D-Bus，宿主用户目录、`/run` 和现用套接字不可见。测试先记录原生 DMS 壁纸基线，再启用插件并切换外部模式；结束时退出外部模式、停用插件，核对原生像素恢复。
+
+**42 项检查全部通过**，覆盖：
+
+- 缺省关闭，预检未接管时即使开启也不创建主壁纸效果；进入概览时默认仍清晰。
+- niri 最终合成画面中的真实模糊像素，以及关闭后同一概览缩放状态下的清晰像素完全恢复。双色边缘两侧的红色通道从 `1.0 / 0.0` 变为约 `0.580392 / 0.364706`，确认效果实际显示而非仅属性变化。
+- 与模糊/清晰概览背板、概览视差、滚动门禁、工作区独立取景组合；反复进出概览时创建和释放效果，不重载图片或重置取景。
+- 成功换图、失败保留旧图和恢复；输出改为 `1.25` 倍缩放后效果继续生效。
+- 完整 DMS 重启分别恢复开启、关闭设置；开启值恢复时普通桌面仍清晰，再次打开概览才模糊；移除配置恢复默认关闭。
+- 原生回退像素、插件卸载和相关 QML 错误检查。故意使用缺失图片产生的预期加载提示不算意外错误。
+
+留存 12 张截图，已人工检查工作区主壁纸模糊而背板清晰、以及重启后开启/关闭的关键画面。
+
+验收初期修正了探针的两项截图限制：直接 `grabToImage` 截取图片节点不包含其自身效果层，Quickshell 的 `ProxyWindowContentItem` 又没有可用于该方法的 QML engine；最终改用 niri 合成器截图。另修正普通桌面与缩小后的概览直接逐像素比较的错误基线，统一在同一概览状态比较。以上均是验收工具修正，没有修改已提交的插件；失败过程保存在验收目录 `attempts/`，未计入通过结果。
+
+### 证据与复现
+
+- 目录：`.local-build/overview-wallpaper-blur-acceptance/`；入口 `run.py --binary /usr/bin/niri`，隔离内执行 `accept.py`，观察插件为 `Probe/Probe.qml`。
+- 最终结果：`evidence/acceptance.json`、`evidence/checks.json`、`evidence/plugin-log.txt`；包含插件完整散列、实际版本及像素采样。
+- 关键截图：`02-overview-default-sharp.png`、`04-overview-main-blurred.png`、`07-workspace-blur-sharp-backdrop.png`、`09-enabled-after-restart.png`、`10-disabled-after-restart.png`、`11-native-restored.png`。
+- 验收和安装脚本已复制进 `evidence/harness/`、`evidence/installer/`，二进制及脚本散列记录在 `evidence/runtime-source-sha256.txt`，随实装备份保存。
+
+## 现用安装与回退
+
+同日按用户授权实装。只读预检确认现用插件完整文件集匹配 `25ddaef3`（`0.4.0`），待安装文件匹配 42 项隔离验收散列；未知用户改动会阻止覆盖。安装器的 37 项离线测试通过，涵盖验收门禁、只读预检、默认关闭、旧开关保留、并发修改保护及失败回滚。
+
+- **安装目录：** `/home/Lsk/.config/dms/plugins/NiriParallax/`，版本 `0.5.0`；完整文件 SHA-256 与已验收版本一致。
+- **私有备份：** `/home/Lsk/.local/state/dms-niri-parallax-main-blur-6yiu9y8x/`，权限 `0700`，包含原插件、已验收插件副本、相关设置副本、验收证据和前后状态。
+- **实际操作：** 按文件原子替换并执行 `dms restart`。重启后插件 `loaded`，`HDMI-A-1` 上一份概览背板、四份工作区背景均恢复，键盘交互为 `None`，相关新日志无错误。
+- **设置保持：** 插件、DMS 和会话设置的散列及运行中的壁纸、填充、输出设置均与安装前一致；原有滚动门禁、工作区模式和背板/视差选择保留。未写入 `overviewWallpaperBlur`，有效默认值为 `false`。
+- **安装器与记录：** `.local-build/install-overview-wallpaper-blur.py`；记录为 `.local-build/overview-wallpaper-blur-installation.json` 和备份中的 `installation.json`。实际核验全部通过，未触发回退。
+
+使用入口：**DMS → 插件 → Niri Parallax → 概览时主壁纸模糊**。
+
+若需回退该功能，先关闭开关即可恢复清晰主壁纸并释放效果。若需回退插件版本，核对现用文件仍匹配本轮安装散列后恢复备份中的 `NiriParallax/`，再重启 DMS；不要整份恢复设置文件以免覆盖后续选择。完全恢复原生 DMS 时仍须先退出外部管理器模式，再停用插件。
+
+## 仍未覆盖的验证
+
+真实物理多屏、硬件显卡性能与显存峰值、电脑重启尚未测试。现用安装确认版本、加载、图层和设置恢复；没有在用户正在使用的桌面自动开启新功能，也不把安装成功作为硬件性能或主观视觉验收。
