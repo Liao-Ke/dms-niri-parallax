@@ -10,15 +10,7 @@
 
 ## 验证方式
 
-- **离屏自动测试：** 在仓库根目录运行下列命令。使用 Qt 6 的 `qmltestrunner`，不连接 DMS、niri 或桌面 D-Bus。
-
-  ```sh
-  scratch=$(mktemp -d)
-  env -i PATH="$PATH" HOME="$scratch" XDG_RUNTIME_DIR="$scratch" \
-    GSETTINGS_BACKEND=memory QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software \
-    QML_XHR_ALLOW_FILE_READ=1 \
-    /usr/lib/qt6/bin/qmltestrunner -input "$PWD/tests"
-  ```
+- **离屏自动测试：** 当前依赖、命令与结果解释统一见 [tests/README.md](../../tests/README.md#qml-离屏回归)。使用 Qt 6 的 `qmltestrunner`，不连接 DMS、niri 或桌面 D-Bus。
 
 - [列进度与来源测试](../../tests/tst_Parallax.qml)覆盖多屏预检、浮动焦点、空工作区、填充计算及来源限制；[离屏图片测试](../../tests/tst_WallpaperContent.qml)覆盖隐藏预解码、尺寸变化、快速切列、最新请求失败、独立窗口启动沿用原图、同图重载期间及完成后的取景，以及主壁纸无模糊效果层、双色边缘清晰和切列后的像素恢复。另用 Quickshell 离屏虚拟屏确认了按输出创建和移除委托的行为，不涉及真实图层。
 - **隔离桌面验收：** 通过[隔离门禁](../arch/01-dms-integration.md#阶段门禁与回滚)后，将 `NiriParallax/` 整个目录放入隔离会话的 `$XDG_CONFIG_HOME/dms/plugins/`（未设置时为 `~/.config/dms/plugins/`）。先记录原壁纸输出设置，启用 **Niri Parallax**，保持原生绘制并等待全屏预检通过；再手动开启 `Use external manager`，运行 [PRD 验收矩阵](../prd/01-wallpaper-parallax.md#整体验收)。

@@ -25,20 +25,9 @@
 
 ## 验证入口
 
-常规离屏回归沿用[既有命令](01-wallpaper-parallax.md#验证方式)。视频状态与寿命覆盖 `tst_WallpaperMedia.qml`，工作区切换覆盖 `tst_WallpaperOutput.qml`。
+常规离屏回归、真实视频解码与私有 Xvfb 图形检查的当前依赖和命令统一见 [tests/README.md](../../tests/README.md)。视频状态与寿命覆盖 `tst_WallpaperMedia.qml`，工作区切换覆盖 `tst_WallpaperOutput.qml`。
 
-实际解码使用仓库脚本生成带声音的合成 H.264/MP4、VP9/WebM，在清空环境与私有目录中运行，不读取用户视频：
-
-```sh
-/usr/bin/python tests/run-video-tests.py
-```
-
-图形验证需要 Xvfb，使用私有显示服务器、Mesa llvmpipe、软件解码；不连接用户 X11／Wayland：
-
-```sh
-/usr/bin/python tests/run-video-tests.py --graphics --xvfb /absolute/path/to/Xvfb \
-  --evidence-dir .local-build/video-runtime-check
-```
+实际解码脚本生成带声音的合成 H.264/MP4、VP9/WebM，在清空环境与私有目录中运行，不读取用户视频；图形检查使用独立 Xvfb、Mesa llvmpipe 和软件解码，不连接用户 X11／Wayland。
 
 后台集成辅助入口在 `.local-build/video-daemon-check/`，原样复制当前插件，替换 DMS 状态与 Quickshell 窗口外壳，仅通过媒体组件属性注入模拟播放器。它不等同真实 DMS/niri 验收。
 

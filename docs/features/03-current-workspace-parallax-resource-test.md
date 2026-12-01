@@ -107,10 +107,9 @@
 
 - [按全部工作区建立背景](../../NiriParallax/WallpaperOutput.qml)
 - [图片关闭缓存、按原图尺寸绘制](../../NiriParallax/WallpaperContent.qml)
-- [niri 可见工作区过滤](../../.local-build/workspace-background-niri/source/src/niri.rs)
-- [niri 缓存同步与释放](../../.local-build/workspace-background-niri/source/src/render_helpers/xray.rs)
-- [niri 离屏纹理分配](../../.local-build/workspace-background-niri/source/src/render_helpers/effect_buffer.rs)
-- [模糊链尺寸与格式](../../.local-build/workspace-background-niri/source/src/render_helpers/blur.rs)
+- [niri 工作区补丁](../../patches/niri-4109fc7c-workspace-background.patch)中 `src/niri.rs` 的可见工作区过滤和 `src/render_helpers/xray.rs` 的缓存同步与释放。
+- [niri 离屏纹理分配](https://github.com/SHORiN-KiWATA/niri/blob/4109fc7cdade18ce9d066fdca80e9e76a6948e83/src/render_helpers/effect_buffer.rs)。
+- [模糊链尺寸与格式](https://github.com/SHORiN-KiWATA/niri/blob/4109fc7cdade18ce9d066fdca80e9e76a6948e83/src/render_helpers/blur.rs)。
 
 ## 证据与复现
 

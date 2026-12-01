@@ -1,0 +1,62 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  qml:
+    name: QML and video
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: archlinux:base
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Install test dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            git qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg \
+            python ffmpeg mesa xorg-server-xvfb xcb-util-cursor libxkbcommon-x11
+          pacman -Q qt6-base qt6-declarative qt6-multimedia qt6-multimedia-ffmpeg ffmpeg
+
+      - name: Check out repository (v6.0.1)
+        uses: actions/checkout@8e8c483db84b4bee98b60c0593521ed34d9990e8
+        with:
+          persist-credentials: false
+
+      - name: Validate manifest and whitespace
+        run: |
+          python3 -m json.tool NiriParallax/plugin.json > /dev/null
+          git -c safe.directory="$PWD" diff --check
+
+      - name: Run QML tests without a desktop
+        run: |
+          scratch="$(mktemp -d)"
+          trap 'rm -rf -- "$scratch"' EXIT
+          env -i PATH="/usr/bin:/bin" LANG=C.UTF-8 \
+            HOME="$scratch" XDG_RUNTIME_DIR="$scratch" \
+            XDG_CONFIG_HOME="$scratch/config" XDG_CACHE_HOME="$scratch/cache" \
+            DBUS_SESSION_BUS_ADDRESS="unix:path=$scratch/no-session-bus" \
+            DBUS_SYSTEM_BUS_ADDRESS="unix:path=$scratch/no-system-bus" \
+            WAYLAND_DISPLAY="$scratch/no-wayland" NIRI_SOCKET="$scratch/no-niri" \
+            GSETTINGS_BACKEND=memory QT_QPA_PLATFORM=offscreen \
+            QT_QUICK_BACKEND=software QML_XHR_ALLOW_FILE_READ=1 \
+            /usr/lib/qt6/bin/qmltestrunner -input "$PWD/tests"
+
+      - name: Decode synthetic videos without a desktop
+        run: python3 tests/run-video-tests.py
+
+      - name: Check video pixels with private Xvfb and Mesa
+        run: |
+          python3 tests/run-video-tests.py --graphics \
+            --evidence-dir .local-build/ci-video

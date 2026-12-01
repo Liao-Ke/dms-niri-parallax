@@ -1,0 +1,39 @@
+# 本机验证、构建与恢复资料
+/.local-build/
+/.codegraph/
+/.agents/
+/.codex/
+/.aws/
+
+# Python 环境与缓存
+/.venv/
+/venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# 构建产物与 QML 缓存
+/build/
+/dist/
+/target/
+*.qmlc
+*.jsc
+
+# 日志；已整理的验收证据随仓库保留
+*.log
+!docs/features/evidence/**/*.log
+
+# 本地配置与编辑器文件
+.env
+.env.*
+!.env.example
+/.idea/
+/.vscode/
+*.swp
+*.swo
+*~
+.DS_Store
+Thumbs.db

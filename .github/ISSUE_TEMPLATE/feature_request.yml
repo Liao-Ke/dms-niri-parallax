@@ -1,0 +1,32 @@
+name: 功能建议
+description: 说明使用场景、建议行为与已考虑的方向。
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请先阅读 README 的功能边界并搜索已有 issue。建议不代表项目承诺实现、兼容特定环境或在固定时限内回复。
+        请勿在示例、截图或配置中包含私人信息。
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景与需求
+      description: 你在什么场景遇到什么困难？现有行为为什么无法满足需求？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 建议行为
+      description: 希望插件如何表现？请说明具体操作和结果；无需预先设计实现。
+    validations:
+      required: true
+  - type: textarea
+    id: existing
+    attributes:
+      label: 已考虑的方向（可选）
+      description: 已尝试的设置、替代办法、相关 issue 或上游能力有哪些？也可说明各自限制。
+  - type: textarea
+    id: environment
+    attributes:
+      label: 相关环境与限制（可选）
+      description: 若建议依赖特定环境，请提供 Qt / DMS / niri 版本，并说明是否使用 patches/ 或其他补丁及应用状态。不确定的信息请标为“未知”。
