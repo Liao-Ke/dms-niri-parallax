@@ -1,6 +1,6 @@
 # 仅当前工作区视差
 
-**状态：** 插件 `0.3.0`、配套补丁、离屏验证及 `32` 项单屏隔离桌面验收已完成；功能已提交、插件已实装，新开关仍默认关闭。niri `1.2` 系统包受权限限制待用户安装，现用 compositor 仍为 `1.1`。
+**状态：** 本功能及配套补丁已通过离屏验证与 `32` 项单屏隔离验收。2026-12-01 已核验现用 niri CLI/compositor 均为 `1.2`，工作区独立模式已开启；插件随后更新至 `0.4.0`，见[现用部署状态](#现用部署状态)。开关的产品默认值仍为关闭。
 
 ## 目标与范围
 
@@ -90,7 +90,9 @@ git apply /home/Lsk/Documents/Code/Projects/dms-niri-parallax/patches/niri-4109f
 
 ## 现用部署状态
 
-安装预检已确认：现用插件 `0.2.0` 与旧提交一致；现用 CLI 和 compositor 均为 `4109fc7c + scrolling-view patch / pkgrel 1.1`；旧 `1.1` 包的二进制哈希与 `/usr/bin/niri` 一致，可作为本次回退包。插件设置为 `enabled: true, scrollOnly: true`，新键未设置。
+**2026-12-01 更新：** 概览双向视差安装预检与重启核验已确认，现用 CLI 和 compositor 均为 `4109fc7c + scrolling-view + workspace-background patches / pkgrel 1.2`，`currentWorkspaceOnly: true` 已有效运行，`HDMI-A-1` 有四份对应工作区主背景。本轮没有安装或替换 niri；插件已更新为 `0.4.0`，证据及备份以[最新安装记录](04-overview-parallax.md#现用安装与回退)为准。下列内容保留 2026-11-29 当时的部署历史。
+
+当时安装预检已确认：现用插件 `0.2.0` 与旧提交一致；现用 CLI 和 compositor 均为 `4109fc7c + scrolling-view patch / pkgrel 1.1`；旧 `1.1` 包的二进制哈希与 `/usr/bin/niri` 一致，可作为该次回退包。插件设置为 `enabled: true, scrollOnly: true`，新键未设置。
 
 系统安装的权限探测及实际 `sudo -n pacman -U` 提权执行均被 `no-new-privileges` 阻止，没有取得 root、没有修改系统包。插件已独立完成部署；niri 系统包须在本机普通终端安装，随后重新登录图形会话或重启才会替换正在运行的 compositor。
 
@@ -98,11 +100,11 @@ git apply /home/Lsk/Documents/Code/Projects/dms-niri-parallax/patches/niri-4109f
 - **插件安装：** `2026-11-29 20:49 +08:00`，完整六个插件文件部署到 `/home/Lsk/.config/dms/plugins/NiriParallax/`，包括新增 `WallpaperOutput.qml`，逐文件 SHA-256 与验收版本一致。执行 `dms restart` 后 IPC 返回 `loaded`，新日志确认后台加载，无相关运行时错误。
 - **现用核验：** `enabled: true, scrollOnly: true` 保持原值，`currentWorkspaceOnly` 键仍未设置，有效值 `false`；插件设置文件哈希、壁纸路径、输出范围和 `Fill` 保持不变。`HDMI-A-1` 上仍有一层共享主壁纸和一层概览背板，均不占键盘焦点，无工作区专属层。
 - **持久备份：** `/home/Lsk/.local/state/dms-niri-parallax-workspace-1h1k_6cx/`，包括旧插件、原设置、新 `1.2` 包、现用 `1.1` 回退包、隔离验收证据和 `before.json`／`installed.json`。仓库证据入口为 `.local-build/workspace-installation.json`；新 DMS 日志为 `/run/user/1000/quickshell/by-id/o992ryk9pt/log.log`。
-- **新功能现用状态：** 目前只安装了插件，运行中的 niri 尚不提供 `background_namespace`。此时开启新开关会明确提示并保留共享背景；完成下方系统安装及重新登录后才具备真实工作区隔离能力。
+- **当时现用状态：** 只安装了插件，运行中的 niri 尚不提供 `background_namespace`；开启新开关会提示并保留共享背景。此限制在 2026-12-01 核验时已解除。
 
 ### 完成系统安装
 
-以下命令**尚未执行成功**，需要在本机普通终端运行。安装不会自动结束当前图形会话：
+以下为当时未能提权完成的安装步骤，保留供复现；2026-12-01 已核验系统与会话运行 `1.2`，无需重复执行：
 
 ```sh
 sudo pacman -U /home/Lsk/.local/state/dms-niri-parallax-workspace-1h1k_6cx/niri-shorin-fork-git-26.04.r493.g4109fc7-1.2-x86_64.pkg.tar.zst

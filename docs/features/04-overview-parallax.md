@@ -2,7 +2,7 @@
 
 **日期：** 2026-12-01
 
-**状态：** 插件 `0.4.0` 的仓库实现和离屏验证完成；未做本功能的隔离桌面验收，未更新现用安装。
+**状态：** 插件 `0.4.0` 已完成仓库回归、54 项单屏隔离桌面检查和现用安装；新功能保持默认关闭。
 
 ## 目标与范围
 
@@ -57,11 +57,53 @@
 - 原生设置验证：`/tmp/dms-overview-settings-20261201-01/REPORT.md`、`validate.py`、`logs/native-command.txt`、`logs/native.log`。该目录为临时证据，清理后需重新准备原生控件环境；默认仓库回归不依赖它。
 - 设置截图：同一临时目录的 `narrow-disabled.png`、`narrow-enabled.png`、`wide-enabled.png`。
 
-本地原生 EGL 可以创建无表面上下文，但本机 Qt offscreen 后端无法将其导入成有效 Qt OpenGL 上下文，因此没有继续用它宣称模糊像素验证成功；探测源码在 `.local-build/overview-plugin-check/probe-context.cpp`。没有启动嵌套合成器或访问现用桌面。
+仓库阶段的原生 EGL 可以创建无表面上下文，但 Qt offscreen 后端无法将其导入成有效 Qt OpenGL 上下文，因此当时没有宣称模糊像素验证成功；探测源码在 `.local-build/overview-plugin-check/probe-context.cpp`。随后用户授权“继续，验收、实装”，按下节开展实际 Wayland 隔离验收及安装。
+
+## 隔离桌面验收
+
+2026-12-01，使用现用 DMS `v2.1.0-392-g737fe9bff`、内置运行时 `dux-qt-base 0.4.75`、niri `4109fc7c + scrolling-view + workspace-background patches / pkgrel 1.2`。关键 DMS 背景与设置组件和此前已验证版本逐字节一致。测试为 headless Weston → 嵌套 niri → 真实 DMS，单个 `1280 × 800` 输出；Qt 使用 OpenGL，Mesa llvmpipe 执行着色器，不是 Qt 软件场景图替身。
+
+通过 bubblewrap 隔离挂载、进程、网络和会话 D-Bus；宿主 `/run`、用户目录、Wayland/niri/DMS 套接字不可见，所有配置、状态与缓存均在私有目录。首先记录原生壁纸，最后关闭外部模式并停用插件，核对原生壁纸像素恢复。
+
+**54 项自动检查通过**，覆盖四项默认值、两种模糊状态下的双轴移动及单轴关闭、进出概览、隐藏期间冻结、解除限制后更新、原生模糊缓存冻结后不重新加载、两个方向都关闭时释放变换、反复开关、工作区独立背景及滚动门禁组合、换图、完整 DMS 重启恢复开启/关闭配置、原生回退和相关日志。11 张截图留存；已人工查看关键清晰/模糊及重启画面，背景铺满且工作区壁纸清晰。标记线的截图坐标分别变化约 `153 px`（横向）和 `48 px`（纵向），与测试取景一致。
+
+### 隐藏时的背景提交对照
+
+使用同样的“第一工作区首列 → 末列 → 第二工作区”操作，统计概览背板窗口的 `frameSwapped`。每组均等待位置稳定后计数：
+
+| 条件 | 背板提交帧数 |
+| --- | --- |
+| 概览视差总开关关闭 | `3、3` |
+| 视差开启，仅概览时更新开启，概览关闭 | 稳态 `3、3`；首次退出后的测量为 `4` |
+| 视差开启，仅概览时更新关闭，概览关闭 | `9、9` |
+
+该对照说明默认门禁减少了本次操作中的背景提交，且稳态与关闭视差的基线相同。它不等于背板完全零提交，也不能换算为 CPU、GPU、耗电或显存节省比例。
+
+验收早期分别修正了探针漏读非可视对象、把窗口键盘焦点当作概览活动窗口，以及错误要求整个背板零提交的测试假设；未改动已提交的插件代码。前述失败记录保留在验收目录 `attempts/`，没有当作通过结果。
+
+### 证据与复现入口
+
+- 验收目录：`.local-build/overview-parallax-acceptance/`，入口 `run.py --binary /usr/bin/niri`，隔离内测试为 `accept.py`，观察插件为 `Probe/Probe.qml`。
+- 结果：`evidence/acceptance.json`（54 项、插件散列、版本、提交帧数及图像复核）、`evidence/checks.json`、`evidence/plugin-log.txt`。
+- 关键截图：`02-blurred-right.png`、`04-sharp-left-top.png`、`05-sharp-right-top.png`、`06-sharp-center-down.png`、`09-restarted.png`、`10-native-restored.png`。
+- 本轮所有验收文件已随实装复制到下节的持久私有备份；后续复跑仍须明确目标环境和授权，不能直接复用现用套接字。
+
+## 现用安装与回退
+
+同日按用户授权完成安装。预检确认旧插件完整文件集匹配仓库提交 `49abc301`，验收与现用 DMS/niri 版本一致；现用 niri CLI 和 compositor 均已运行 `pkgrel 1.2`，`currentWorkspaceOnly: true` 已有效启用，无须安装系统包。
+
+- 安装目录：`/home/Lsk/.config/dms/plugins/NiriParallax/`；版本 `0.4.0`，完整文件 SHA-256 与验收版本一致。
+- 私有备份：`/home/Lsk/.local/state/dms-niri-parallax-overview-motion-mlpihowj/`，权限 `0700`，含旧插件、已验收插件副本、相关设置副本、验收证据、前后状态和运行日志。
+- 执行逐文件原子替换及 `dms restart`，重启后插件 `loaded`；实际启用的 `HDMI-A-1` 上有一份概览背板和四份对应工作区主背景，键盘交互均为 `None`，相关日志没有加载错误。
+- 插件设置、DMS 设置和会话文件的散列，运行中的壁纸、填充方式和输出设置，均与安装前相同。保留原有 `scrollOnly: true`、`currentWorkspaceOnly: true`、`overviewBlur: true`。
+- 四个新键未写入设置，有效默认值仍为 `false / true / true / true`；新功能没有在现用桌面自动开启。
+- 安装器：`.local-build/install-overview-parallax.py`；记录 `.local-build/overview-parallax-installation.json` 和备份内 `installation.json`。安装器的只读预检、默认值保持、工作区背景计数、中断回退及并发改动保护通过离线模拟；实际安装核验通过，无需触发回退。
+
+入口为 DMS → 插件 → Niri Parallax → “概览背景视差滚动”。若后续需要回退，先关闭总开关；恢复备份中的旧插件，并仅在文件仍匹配本次安装散列时移除新增的 `OverviewTransform.qml`，再重启 DMS。不要用整个备份设置文件覆盖之后的用户修改。若需完全恢复原生 DMS，仍须先退出外部管理器模式，再停用插件。
 
 ## 已知限制与下一阶段
 
-- 活动工作区事件驱动 `350 ms` 动画，不追踪触控板手势的逐帧位移。进出概览首帧与合成器动画的时序仍需实际环境确认。
-- 真正的 GPU 模糊画面、真实多屏缩放、重启恢复及资源节省幅度尚未测量。没有给出节省百分比，也不把软件渲染结果当成硬件验收。
+- 活动工作区事件驱动 `350 ms` 动画，不追踪触控板手势的逐帧位移；隔离单屏中的进出概览及恢复已检查。
+- 真实 OpenGL 模糊链和完整 DMS 重启已在隔离环境验证；物理显卡性能、真实多屏缩放、电脑重启及硬件显存峰值仍未测试。现用安装确认加载和图层恢复，没有把它当作完整硬件性能验收。
 - 新增四个开关已在插件内绑定原生 `DToggle` 的可访问名称与描述，其实际焦点节点的名称、描述和 CheckBox 角色均通过离屏断言；没有修改上游组件或现有三项。该适配依赖当前控件结构，结构缺失时会明确警告。实际读屏器体验仍需桌面验收。
-- 本轮未修改现用插件、DMS 设置或 niri 配置。下一阶段需用户单独授权隔离桌面验收，按 [PRD 阶段门禁](../prd/02-overview-parallax.md#分阶段验收与执行边界)完成后再讨论安装。
+- 本轮已按授权更新现用插件，未更改 DMS/niri 配置；后续用户可按需开启总开关，两个方向及省资源选项独立选择。
