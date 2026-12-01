@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQml.Models
 import Quickshell
 import Quickshell.Wayland
 import qs.Common
@@ -30,6 +31,18 @@ Item {
     property bool _scrollOnly: false
     property bool _currentWorkspaceOnly: false
     property bool _overviewBlur: true
+    property bool _overviewParallax: false
+    property bool _overviewParallaxHorizontal: true
+    property bool _overviewParallaxVertical: true
+    property bool _overviewParallaxOnlyInOverview: true
+    readonly property bool _overviewMotionEnabled: _overviewParallax
+        && (_overviewParallaxHorizontal || _overviewParallaxVertical)
+    readonly property bool _overviewUpdateRequested: overviewBackground.active && _overviewMotionEnabled
+        && (!_overviewParallaxOnlyInOverview || (_isNiri && NiriService.inOverview === true))
+    property bool _overviewReady: false
+    readonly property bool _overviewUpdating: _overviewUpdateRequested && _overviewReady
+    readonly property var _overviewVerticalProgress: _overviewUpdating && _overviewParallaxVertical
+        ? Parallax.verticalProgressByOutput(_workspaces) : new Map()
     property bool _announcedScrollUnavailable: false
     property bool _announcedWorkspaceUnavailable: false
     property bool _hasTakenOver: false
@@ -59,6 +72,11 @@ Item {
         Qt.callLater(daemon._updateProgress);
     }
     on_CurrentWorkspaceOnlyChanged: Qt.callLater(daemon._updateProgress)
+    on_OverviewUpdateRequestedChanged: {
+        daemon._overviewReady = false;
+        if (daemon._overviewUpdateRequested)
+            Qt.callLater(daemon._updateProgress);
+    }
     Component.onCompleted: {
         daemon._loadSettings();
         Qt.callLater(daemon._updateProgress);
@@ -104,6 +122,14 @@ Item {
             daemon.pluginId, "currentWorkspaceOnly", false) === true;
         daemon._overviewBlur = daemon.pluginService?.loadPluginData(
             daemon.pluginId, "overviewBlur", true) !== false;
+        daemon._overviewParallax = daemon.pluginService?.loadPluginData(
+            daemon.pluginId, "overviewParallax", false) === true;
+        daemon._overviewParallaxHorizontal = daemon.pluginService?.loadPluginData(
+            daemon.pluginId, "overviewParallaxHorizontal", true) !== false;
+        daemon._overviewParallaxVertical = daemon.pluginService?.loadPluginData(
+            daemon.pluginId, "overviewParallaxVertical", true) !== false;
+        daemon._overviewParallaxOnlyInOverview = daemon.pluginService?.loadPluginData(
+            daemon.pluginId, "overviewParallaxOnlyInOverview", true) !== false;
     }
 
     // 工作区焦点和窗口布局来自不同事件，合并本轮更新再计算每屏进度。
@@ -143,6 +169,7 @@ Item {
             ToastService.dismissCategory(daemon._scrollNoticeCategory);
         }
         daemon._announcedScrollUnavailable = unavailable;
+        daemon._overviewReady = daemon._overviewUpdateRequested;
     }
 
     function _clearWorkspaceProgress(): void {
@@ -183,6 +210,8 @@ Item {
     }
 
     Loader {
+        id: overviewBackground
+
         active: daemon._isNiri && daemon._isExternal && daemon._hasTakenOver
         sourceComponent: daemon._overviewBlur ? blurredOverviewBackground : sharpOverviewBackground
     }
@@ -200,6 +229,25 @@ Item {
 
         SharpOverviewBackground {
             model: daemon._outputs
+        }
+    }
+
+    property Instantiator _overviewTransforms: Instantiator {
+        model: daemon._overviewMotionEnabled
+            ? overviewBackground.item?.instances ?? [] : []
+
+        delegate: OverviewTransform {
+            required property var modelData
+            readonly property string outputName: modelData.screen.name
+
+            contentItem: modelData.contentItem
+            updating: daemon._overviewUpdating
+            horizontalTarget: daemon._overviewUpdating && daemon._overviewParallaxHorizontal
+                ? daemon._outputProgress.get(outputName) ?? Parallax.centerProgress
+                : Parallax.centerProgress
+            verticalTarget: daemon._overviewUpdating && daemon._overviewParallaxVertical
+                ? daemon._overviewVerticalProgress.get(outputName) ?? Parallax.centerProgress
+                : Parallax.centerProgress
         }
     }
 

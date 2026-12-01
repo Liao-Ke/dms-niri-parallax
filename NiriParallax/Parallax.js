@@ -169,6 +169,37 @@ function progressByOutput(workspaces, windows, lastColumns, lastScrolls = null, 
     return progress;
 }
 
+function verticalProgressByOutput(workspaces) {
+    const progress = new Map();
+    if (!Array.isArray(workspaces))
+        return progress;
+
+    const workspacesByOutput = new Map();
+    for (const workspace of workspaces) {
+        if (!workspace || typeof workspace.output !== "string" || !workspace.output.trim()
+                || !Number.isSafeInteger(workspace.idx) || workspace.idx <= 0)
+            continue;
+
+        if (!workspacesByOutput.has(workspace.output))
+            workspacesByOutput.set(workspace.output, []);
+        workspacesByOutput.get(workspace.output).push(workspace);
+    }
+
+    for (const [output, outputWorkspaces] of workspacesByOutput) {
+        outputWorkspaces.sort((left, right) => left.idx - right.idx);
+        const duplicateIndex = outputWorkspaces.some((workspace, index) =>
+            index > 0 && workspace.idx === outputWorkspaces[index - 1].idx);
+        const activeWorkspaces = outputWorkspaces.filter(workspace => workspace.is_active === true);
+        const outputProgress = outputWorkspaces.length > 1
+                && !duplicateIndex && activeWorkspaces.length === 1
+            ? outputWorkspaces.indexOf(activeWorkspaces[0]) / (outputWorkspaces.length - 1)
+            : centerProgress;
+        progress.set(output, outputProgress);
+    }
+
+    return progress;
+}
+
 // 只有收到配套 niri 明确发布的命名空间才能创建专属层，避免旧版本将其复制到所有工作区。
 function workspaceBackgroundsAvailable(workspaces) {
     const assigned = workspaces.filter(workspace => workspace.output);

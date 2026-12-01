@@ -8,6 +8,7 @@ TestCase {
     property var daemonInstance: null
     property var backdropLoader: null
     property var currentPluginService: pluginServiceState
+    property var backdropWindows: []
 
     QtObject {
         id: settingsState
@@ -49,6 +50,7 @@ TestCase {
         property var allWorkspaces: []
         property var windows: []
         property bool titleOnlyWindowsUpdate: false
+        property bool inOverview: false
     }
 
     QtObject {
@@ -70,11 +72,14 @@ TestCase {
     }
 
     function init() {
+        failOnWarning(/ReferenceError|TypeError|Binding loop|Unable to assign|Cannot assign/);
         currentPluginService = pluginServiceState;
         settingsState.screenPreferences = {};
         settingsState.pluginSettings = {};
         compositorState.isNiri = true;
         toastState.errors = 0;
+        niriState.inOverview = false;
+        backdropWindows = [];
         niriState.allWorkspaces = [
             { id: 10, output: "DP-1", active_window_id: 11, is_active: true }
         ];
@@ -122,9 +127,11 @@ TestCase {
         source = source.replace("required property var pluginService",
             "property var pluginService: suite.currentPluginService");
         source = source.replace("DmsModules.BlurredWallpaperBackground {",
-            "QtObject {\n            readonly property bool blurred: true\n            property var model");
+            "QtObject {\n            readonly property bool blurred: true"
+            + "\n            property var instances: suite.backdropWindows\n            property var model");
         source = source.replace("SharpOverviewBackground {",
-            "QtObject {\n            readonly property bool blurred: false\n            property var model");
+            "QtObject {\n            readonly property bool blurred: false"
+            + "\n            property var instances: suite.backdropWindows\n            property var model");
         const services = {
             SettingsData: "settingsState",
             CompositorService: "compositorState",
@@ -418,5 +425,276 @@ TestCase {
         compare(daemonInstance._outputProgress.get("DP-1"), 0.4);
         compare(daemonInstance._lastScrolls.get(10), { revision: 1, progress: 0.4 });
         compare(toastState.errors, 1);
+    }
+
+    Component {
+        id: backdropWindowComponent
+
+        QtObject {
+            property var screen: ({ name: "DP-1" })
+            property Item contentItem: Item {
+                width: 400
+                height: 200
+            }
+        }
+    }
+
+    function startOverview(properties = {}) {
+        const window = createTemporaryObject(backdropWindowComponent, suite);
+        verify(window);
+        backdropWindows = [window];
+        settingsState.screenPreferences = { wallpaper: [] };
+        settingsState.pluginSettings = {
+            niriParallax: Object.assign({ overviewParallax: true }, properties)
+        };
+        createDaemon();
+        daemonInstance._hasTakenOver = true;
+        tryVerify(() => backdropLoader.item !== null);
+        return window;
+    }
+
+    function test_overviewParallaxDefaultsAndInvalidValues_data() {
+        return [
+            { tag: "missing", value: undefined, enabled: false, option: true },
+            { tag: "true", value: true, enabled: true, option: true },
+            { tag: "false", value: false, enabled: false, option: false },
+            { tag: "null", value: null, enabled: false, option: true },
+            { tag: "string", value: "true", enabled: false, option: true },
+            { tag: "zero", value: 0, enabled: false, option: true },
+            { tag: "one", value: 1, enabled: false, option: true }
+        ];
+    }
+
+    function test_overviewParallaxDefaultsAndInvalidValues(row) {
+        settingsState.pluginSettings = { niriParallax: {
+            overviewParallax: row.value,
+            overviewParallaxHorizontal: row.value,
+            overviewParallaxVertical: row.value,
+            overviewParallaxOnlyInOverview: row.value
+        } };
+        createDaemon();
+        compare(daemonInstance._overviewParallax, row.enabled);
+        compare(daemonInstance._overviewParallaxHorizontal, row.option);
+        compare(daemonInstance._overviewParallaxVertical, row.option);
+        compare(daemonInstance._overviewParallaxOnlyInOverview, row.option);
+        compare(daemonInstance._overviewTransforms.count, 0);
+        compare(daemonInstance._overviewVerticalProgress.size, 0);
+    }
+
+    function test_overviewMotionSettingsArriveLateAndRemovalRestoresDefaults() {
+        currentPluginService = null;
+        startOverview({
+            overviewParallaxHorizontal: false,
+            overviewParallaxVertical: false,
+            overviewParallaxOnlyInOverview: false
+        });
+        compare(daemonInstance._overviewParallax, false);
+        currentPluginService = pluginServiceState;
+        tryCompare(daemonInstance, "_overviewParallax", true);
+        compare(daemonInstance._overviewParallaxHorizontal, false);
+        compare(daemonInstance._overviewParallaxVertical, false);
+        compare(daemonInstance._overviewParallaxOnlyInOverview, false);
+        compare(daemonInstance._overviewTransforms.count, 0);
+        settingsState.pluginSettings = {};
+        tryCompare(daemonInstance, "_overviewParallax", false);
+        compare(daemonInstance._overviewParallaxHorizontal, true);
+        compare(daemonInstance._overviewParallaxVertical, true);
+        compare(daemonInstance._overviewParallaxOnlyInOverview, true);
+    }
+
+    function test_overviewClosedDoesNotTrackProgressAndReopensAtLatestTarget() {
+        const window = startOverview();
+        tryCompare(daemonInstance._overviewTransforms, "count", 1);
+        const motion = daemonInstance._overviewTransforms.objectAt(0);
+        compare(motion.updating, false);
+        compare(motion.horizontalProgress, 0.5);
+        compare(daemonInstance._overviewVerticalProgress.size, 0);
+        setFocus(13);
+        tryVerify(() => daemonInstance._outputProgress.get("DP-1") === 0.4);
+        compare(motion.horizontalTarget, 0.5);
+        compare(motion.horizontalProgress, 0.5);
+        compare(motion.animating, false);
+        niriState.inOverview = true;
+        tryCompare(motion, "horizontalProgress", 0.4);
+        compare(motion.animating, false);
+        niriState.inOverview = false;
+        setFocus(11);
+        tryVerify(() => daemonInstance._outputProgress.get("DP-1") === 0);
+        compare(motion.horizontalProgress, 0.4);
+        niriState.inOverview = true;
+        tryCompare(motion, "horizontalProgress", 0);
+        compare(motion.animating, false);
+        compare(window.contentItem.transform.length, 1);
+    }
+
+    function test_overviewOpeningUsesCurrentPendingFocusUpdate() {
+        startOverview();
+        tryCompare(daemonInstance._overviewTransforms, "count", 1);
+        const motion = daemonInstance._overviewTransforms.objectAt(0);
+        setFocus(13);
+        niriState.inOverview = true;
+        tryCompare(motion, "_synchronized", true);
+        compare(motion.horizontalProgress, 0.4);
+        compare(motion.animating, false);
+    }
+
+    function test_overviewOpeningBeforeFocusSynchronizesSameEventTurn() {
+        startOverview();
+        tryCompare(daemonInstance._overviewTransforms, "count", 1);
+        const motion = daemonInstance._overviewTransforms.objectAt(0);
+        niriState.inOverview = true;
+        setFocus(13);
+        tryCompare(motion, "_synchronized", true);
+        compare(motion.horizontalTarget, 0.4);
+        compare(motion.horizontalProgress, 0.4);
+        compare(motion.animating, false);
+    }
+
+    function test_overviewEnableDoesNotEstablishScrollBaselineBeforePendingFocus_data() {
+        return [{ tag: "without-overview", enabled: false },
+            { tag: "with-overview", enabled: true }];
+    }
+
+    function test_overviewEnableDoesNotEstablishScrollBaselineBeforePendingFocus(row) {
+        startOverview({ overviewParallax: false });
+        daemonInstance._scrollOnly = true;
+        daemonInstance._overviewParallaxOnlyInOverview = false;
+        daemonInstance._overviewParallax = row.enabled;
+        setFocus(13);
+        tryVerify(() => daemonInstance._lastColumns.get(10) === 9);
+        compare(daemonInstance._lastScrolls.get(10), { revision: 0, progress: 0.4 });
+        compare(daemonInstance._outputProgress.get("DP-1"), 0.4);
+    }
+
+    function test_closingOverviewStopsBothAxesWhilePrimaryKeepsUpdating() {
+        startOverview({ overviewParallaxOnlyInOverview: false });
+        niriState.allWorkspaces = [
+            { id: 10, idx: 1, output: "DP-1", active_window_id: 11, is_active: true },
+            { id: 20, idx: 2, output: "DP-1", active_window_id: null, is_active: false }
+        ];
+        tryCompare(daemonInstance._overviewTransforms, "count", 1);
+        const motion = daemonInstance._overviewTransforms.objectAt(0);
+        tryCompare(motion, "horizontalProgress", 0);
+        tryCompare(motion, "verticalProgress", 0);
+        niriState.inOverview = true;
+        pluginServiceState.savePluginData("niriParallax", "overviewParallaxOnlyInOverview", true);
+        niriState.allWorkspaces = niriState.allWorkspaces.map(workspace =>
+            Object.assign({}, workspace, { is_active: workspace.id === 20 }));
+        tryCompare(motion, "animating", true);
+        tryVerify(() => motion.verticalProgress > 0 && motion.verticalProgress < 1);
+        niriState.inOverview = false;
+        compare(motion.animating, false);
+        const pausedHorizontal = motion.horizontalProgress;
+        const pausedVertical = motion.verticalProgress;
+        niriState.allWorkspaces = niriState.allWorkspaces.map(workspace =>
+            Object.assign({}, workspace, {
+                is_active: workspace.id === 10,
+                active_window_id: workspace.id === 10 ? 13 : null
+            }));
+        tryVerify(() => daemonInstance._outputProgress.get("DP-1") === 0.4);
+        wait(400);
+        compare(motion.horizontalProgress, pausedHorizontal);
+        compare(motion.verticalProgress, pausedVertical);
+        compare(daemonInstance._overviewVerticalProgress.size, 0);
+    }
+
+    function test_frozenOverviewDoesNotRecalculateForHiddenWorkspaces() {
+        startOverview();
+        tryCompare(daemonInstance._overviewTransforms, "count", 1);
+        const verticalMap = daemonInstance._overviewVerticalProgress;
+        const motion = daemonInstance._overviewTransforms.objectAt(0);
+        niriState.allWorkspaces = [
+            { id: 10, idx: 1, output: "DP-1", active_window_id: 13, is_active: true },
+            { id: 20, idx: 2, output: "DP-1", active_window_id: null, is_active: false }
+        ];
+        tryVerify(() => daemonInstance._outputProgress.get("DP-1") === 0.4);
+        compare(daemonInstance._overviewVerticalProgress, verticalMap);
+        compare(motion.animating, false);
+        compare(motion.horizontalTarget, 0.5);
+        compare(motion.verticalTarget, 0.5);
+    }
+
+    function test_overviewOptionAllowsHiddenUpdatesAndRespectsScrollGate() {
+        startOverview({ scrollOnly: true, overviewParallaxOnlyInOverview: false });
+        tryCompare(daemonInstance._overviewTransforms, "count", 1);
+        const motion = daemonInstance._overviewTransforms.objectAt(0);
+        tryCompare(motion, "horizontalProgress", 0);
+        setFocus(12);
+        tryVerify(() => daemonInstance._lastColumns.get(10) === 5);
+        compare(motion.horizontalTarget, 0);
+        compare(motion.animating, false);
+        setWindows(1, 9);
+        tryCompare(motion, "horizontalProgress", 0.4);
+        compare(daemonInstance._lastScrolls.get(10), { revision: 1, progress: 0.4 });
+    }
+
+    function test_overviewAxesMultiOutputAndWorkspaceReorder() {
+        const firstWindow = startOverview({ overviewParallaxOnlyInOverview: false });
+        const secondWindow = createTemporaryObject(backdropWindowComponent, suite,
+            { screen: { name: "DP-2" } });
+        backdropWindows = [firstWindow, secondWindow];
+        niriState.allWorkspaces = [
+            { id: 10, idx: 3, output: "DP-1", active_window_id: 13, is_active: true },
+            { id: 20, idx: 1, output: "DP-1", active_window_id: null, is_active: false },
+            { id: 30, idx: 2, output: "DP-1", active_window_id: null, is_active: false },
+            { id: 40, idx: 1, output: "DP-2", active_window_id: null, is_active: true },
+            { id: 50, idx: 2, output: "DP-2", active_window_id: null, is_active: false }
+        ];
+        tryCompare(daemonInstance._overviewTransforms, "count", 2);
+        const first = daemonInstance._overviewTransforms.objectAt(0);
+        const second = daemonInstance._overviewTransforms.objectAt(1);
+        tryCompare(first, "horizontalProgress", 0.4);
+        tryCompare(first, "verticalProgress", 1);
+        tryCompare(second, "verticalProgress", 0);
+        compare(second.horizontalProgress, 0.5);
+        pluginServiceState.savePluginData("niriParallax", "overviewParallaxHorizontal", false);
+        tryCompare(first, "horizontalProgress", 0.5);
+        compare(first.verticalProgress, 1);
+        niriState.allWorkspaces = niriState.allWorkspaces.map(workspace =>
+            Object.assign({}, workspace, {
+                idx: workspace.id === 10 ? 1 : workspace.id === 20 ? 3 : workspace.idx
+            }));
+        tryCompare(first, "verticalProgress", 0);
+        compare(second.verticalProgress, 0);
+        pluginServiceState.savePluginData("niriParallax", "overviewParallaxVertical", false);
+        tryCompare(daemonInstance._overviewTransforms, "count", 0);
+        tryVerify(() => firstWindow.contentItem.transform.length === 0);
+        compare(secondWindow.contentItem.transform.length, 0);
+        compare(daemonInstance._overviewVerticalProgress.size, 0);
+    }
+
+    function test_overviewDisableAndBackdropSwitchRemoveOnlyOwnedTransforms() {
+        const window = startOverview({ overviewParallaxOnlyInOverview: false });
+        tryVerify(() => window.contentItem.transform.length === 1);
+        for (let iteration = 0; iteration < 3; ++iteration) {
+            pluginServiceState.savePluginData("niriParallax", "overviewBlur", false);
+            tryVerify(() => backdropLoader.item !== null && !backdropLoader.item.blurred);
+            tryVerify(() => window.contentItem.transform.length === 1);
+            pluginServiceState.savePluginData("niriParallax", "overviewBlur", true);
+            tryVerify(() => backdropLoader.item !== null && backdropLoader.item.blurred);
+            tryVerify(() => window.contentItem.transform.length === 1);
+        }
+        pluginServiceState.savePluginData("niriParallax", "overviewParallax", false);
+        tryCompare(daemonInstance._overviewTransforms, "count", 0);
+        tryVerify(() => window.contentItem.transform.length === 0);
+        verify(backdropLoader.item !== null);
+        pluginServiceState.savePluginData("niriParallax", "overviewParallax", true);
+        tryVerify(() => window.contentItem.transform.length === 1);
+        settingsState.screenPreferences = {};
+        tryCompare(backdropLoader, "active", false);
+        tryCompare(daemonInstance._overviewTransforms, "count", 0);
+        tryVerify(() => window.contentItem.transform.length === 0);
+    }
+
+    function test_overviewOutputRemovalCleansTransformOnSurvivingWindow() {
+        const first = startOverview();
+        const second = createTemporaryObject(backdropWindowComponent, suite,
+            { screen: { name: "DP-2" } });
+        backdropWindows = [first, second];
+        tryCompare(daemonInstance._overviewTransforms, "count", 2);
+        backdropWindows = [second];
+        tryCompare(daemonInstance._overviewTransforms, "count", 1);
+        tryVerify(() => first.contentItem.transform.length === 0);
+        compare(second.contentItem.transform.length, 1);
     }
 }

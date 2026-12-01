@@ -29,7 +29,7 @@
 
 ## 架构与职责
 
-以下包含既有主壁纸架构及已确认的概览背板修正路线；本次实现和验收结果待主线程补充，不代表已更新现用安装。
+以下包含主壁纸、模糊/清晰背板及可选概览双向视差的仓库架构；各功能的隔离验收与现用部署状态以对应功能记录为准。
 
 ```text
 niri EventStream -> DMS NiriService -> 每屏活动列 ----┐
@@ -44,9 +44,10 @@ DMS 选图 / 定时 -> SessionData -> 每屏静态图片 -> 插件取景 -> 每�
 - **可选工作区背景：** `currentWorkspaceOnly` 默认关闭，共用每屏原背景。开启且收到 `background_namespace` 能力后，由每屏 `WallpaperOutput` 差量创建各工作区图层，只有活动工作区更新取景；切换预检通过后销毁旧模式图层。niri 配套补丁负责命名空间过滤及按需模糊缓存，接口与资源策略以[功能记录](../features/03-current-workspace-parallax.md)为准。
 - **取景和切列：** 等比覆盖屏幕；普通图在覆盖基础上再放大 `1.12` 倍，图片长宽比超过屏幕的 `1.1` 倍时不额外放大。横坐标为 `-(绘制宽度 - 屏幕宽度) × 当前进度`，纵向居中。切列采用 `350 ms` 先快后慢的动画，快速切列从当前显示位置继续；静止时不主动请求帧。首版不暴露调节项。
 - **主壁纸保持清晰：** 主壁纸中的 `WallpaperContent` 仅绘制当前视差图片，不绑定概览状态、`overviewBlur` 或 DMS 主壁纸模糊设置，不创建 `MultiEffect` 或额外离屏纹理。概览中的工作区壁纸继续沿用正常取景、切列和换图策略。DMS 的[主壁纸概览模糊][overview-blur]属于上游另一条效果链路，按用户要求不接入。
-- **独立概览背板：** 保留 `ParallaxDaemon` 的背板 `Loader`，加载生命周期由接管条件控制；`sourceComponent` 依据 `overviewBlur` 选择 DMS 原生 `BlurredWallpaperBackground` 或新增的插件 `SharpOverviewBackground.qml`。默认 `true` 选择模糊分支，`false` 选择清晰分支，背板仍然存在；退出接管条件、退出外部模式或离开 niri 时才卸载。两种分支使用同一 `dms:blurwallpaper` 命名空间和[原有 niri 背板规则][blur-rule]，不跟随活动列。
+- **独立概览背板：** 保留 `ParallaxDaemon` 的背板 `Loader`，加载生命周期由接管条件控制；`sourceComponent` 依据 `overviewBlur` 选择 DMS 原生 `BlurredWallpaperBackground` 或插件 `SharpOverviewBackground.qml`。默认 `true` 选择模糊分支，`false` 选择清晰分支，背板仍然存在；退出接管条件、退出外部模式或离开 niri 时才卸载。两种分支使用同一 `dms:blurwallpaper` 命名空间和[原有 niri 背板规则][blur-rule]，默认不跟随活动列。
+- **可选概览双向视差：** `overviewParallax` 默认关闭；启用且至少选中一个方向时，用 `Instantiator` 向现有背板窗口的内容根对象附加 `OverviewTransform`，统一缩放、平移最终显示内容。关闭后销毁自己的变换，保留原有绑定；不新增模糊链、背板窗口或 IPC。按屏横向进度复用主壁纸，纵向进度按同屏工作区排名计算；默认只在概览打开时计算和动画，关闭时立即停止位移动画。配置语义、资源边界及验证结果见[功能记录](../features/04-overview-parallax.md)。
 - **模糊分支：** 直接实例化 DMS 自带的 `BlurredWallpaperBackground`，仅将输出模型覆盖为当前实际屏幕。该组件自行选图、模糊及冻结纹理，资源开销、换图策略和错误处理独立于插件主壁纸；不复制上游实现。此接口并非公开插件 API，DMS 升级后需重新核验。
-- **清晰分支：** `SharpOverviewBackground.qml` 为每个输出创建一个 `PanelWindow`，沿用 `dms:blurwallpaper` 命名空间及 niri 背板规则，复用 `WallpaperContent` 读取 DMS 为该屏选择的同一张图片。固定 `overscanEnabled: false`，取消视差额外放大；固定 `targetProgress: 0.5`，使图片居中 `Fill`，不随主壁纸活动列改变取景。换图成功后替换、失败保留已显示图片，尺寸变化后重新居中铺满。配置语义、取舍与验收记录见[概览模糊开关](../features/01-wallpaper-parallax.md#概览模糊开关)。
+- **清晰分支：** `SharpOverviewBackground.qml` 为每个输出创建一个 `PanelWindow`，沿用 `dms:blurwallpaper` 命名空间及 niri 背板规则，复用 `WallpaperContent` 读取 DMS 为该屏选择的同一张图片。内容内部固定 `overscanEnabled: false`、`targetProgress: 0.5`，以居中 `Fill` 显示；启用概览视差时由外层统一变换，不改变图片组件本身。换图成功后替换、失败保留已显示图片，尺寸变化后重新铺满。配置语义、取舍与验收记录见[概览模糊开关](../features/01-wallpaper-parallax.md#概览模糊开关)。
 - **选图和显示：** 手动选图与定时轮换共用每屏的加载流程。解码时保持已显示的图并继续响应切列；只在最新请求成功时换图，用当时的视差位置直接显示，忽略迟到的结果。若路径不可读或解码失败，保留已显示的图并记录屏幕及原因。若某屏没有可显示的图（包括热插拔），或切换到不支持的来源、模式，应提示更正设置或整体回退；已显示的旧图只作临时保留，不按屏恢复 DMS，也不自动写入设置。
 
 | 数据 | 归属与存储 |
@@ -55,7 +56,8 @@ DMS 选图 / 定时 -> SessionData -> 每屏静态图片 -> 插件取景 -> 每�
 | 插件开关、外部管理器模式 | DMS 原有的两个开关，由用户分别操作。 |
 | `scrollOnly` | 通过 DMS 原生插件设置组件保存，默认 `false`；只写本插件设置，不修改 niri 聚焦规则或壁纸配置。 |
 | `currentWorkspaceOnly` | 通过同一设置链路保存，默认 `false`；只在有效开启时创建工作区背景。关闭后的稳定状态不保留工作区图片及专属模糊缓存。 |
-| `overviewBlur` | 通过同一设置链路保存，默认 `true`；只切换概览背板是否模糊。`false` 保留同图、居中 `Fill` 的清晰背板，重新开启恢复 DMS 模糊背板；不影响主壁纸。 |
+| `overviewBlur` | 通过同一设置链路保存，默认 `true`；只切换概览背板是否模糊。`false` 保留同图清晰背板，默认居中 `Fill`，重新开启恢复 DMS 模糊背板；不影响主壁纸。 |
+| 概览视差配置 | 四项键及默认值以[独立 PRD](../prd/02-overview-parallax.md#设置与行为)为准；同样由 DMS 原生插件设置保存，不修改上游设置。 |
 | 每屏当前图、待加载图、视差进度及每工作区列／滚动历史 | 临时内存状态；输出移除时销毁对应图层和图片，工作区移除时清除其历史，不落盘、不建立换图队列。 |
 
 ## 阶段门禁与回滚

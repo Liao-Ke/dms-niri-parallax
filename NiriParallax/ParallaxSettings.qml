@@ -1,8 +1,34 @@
 import QtQuick
 import qs.Modules.Plugins
+import qs.DCommon.Widgets
 
 PluginSettings {
     pluginId: "niriParallax"
+
+    component OverviewToggleSetting: ToggleSetting {
+        id: setting
+
+        readonly property DToggle nativeToggle: Array.from(children).find(
+            child => child instanceof DToggle) ?? null
+
+        Component.onCompleted: {
+            if (!nativeToggle || !nativeToggle.focusTarget)
+                console.warn("NiriParallax: " + settingKey
+                    + " 缺少预期的原生 DToggle/focusTarget，无法保证无障碍。");
+        }
+
+        Binding {
+            target: setting.nativeToggle ? setting.nativeToggle.Accessible : null
+            property: "name"
+            value: setting.label
+        }
+
+        Binding {
+            target: setting.nativeToggle ? setting.nativeToggle.Accessible : null
+            property: "description"
+            value: setting.description
+        }
+    }
 
     ToggleSetting {
         settingKey: "scrollOnly"
@@ -23,5 +49,41 @@ PluginSettings {
         label: qsTr("概览背景模糊")
         description: qsTr("仅切换概览背景图的模糊效果；关闭后仍显示清晰背景图。工作区壁纸始终清晰。")
         defaultValue: true
+    }
+
+    OverviewToggleSetting {
+        id: overviewParallaxToggle
+
+        settingKey: "overviewParallax"
+        label: qsTr("概览背景视差滚动")
+        description: qsTr("关闭后停止概览背景视差并居中，壁纸仍正常显示。")
+        defaultValue: false
+    }
+
+    OverviewToggleSetting {
+        settingKey: "overviewParallaxHorizontal"
+        label: qsTr("横向跟随窗口列")
+        description: qsTr("随本屏窗口列横向移动。")
+        defaultValue: true
+        enabled: overviewParallaxToggle.value
+        opacity: enabled ? 1 : 0.5
+    }
+
+    OverviewToggleSetting {
+        settingKey: "overviewParallaxVertical"
+        label: qsTr("纵向跟随工作区")
+        description: qsTr("随本屏工作区切换纵向移动。")
+        defaultValue: true
+        enabled: overviewParallaxToggle.value
+        opacity: enabled ? 1 : 0.5
+    }
+
+    OverviewToggleSetting {
+        settingKey: "overviewParallaxOnlyInOverview"
+        label: qsTr("仅在概览打开时更新")
+        description: qsTr("退出概览时暂停视差，壁纸仍正常显示；打开概览时同步位置。")
+        defaultValue: true
+        enabled: overviewParallaxToggle.value
+        opacity: enabled ? 1 : 0.5
     }
 }

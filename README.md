@@ -6,9 +6,11 @@
 
 插件设置提供默认关闭的“仅屏幕滚动时视差”开关；开启后需要支持滚动信号的 niri。接口依赖、补丁与验证状态见[功能记录](docs/features/02-scroll-only-parallax.md)。
 
-“概览背景模糊”（`overviewBlur`）默认 `true`；设为 `false` 后，概览仍显示同一张壁纸，以居中 `Fill` 呈现清晰背板；重新开启后恢复模糊。主壁纸始终清晰不变。配置、验收及现用安装记录见[概览模糊开关](docs/features/01-wallpaper-parallax.md#概览模糊开关)。
+“概览背景模糊”（`overviewBlur`）默认 `true`；设为 `false` 后，概览仍显示同一张壁纸，在概览视差关闭时以居中 `Fill` 呈现清晰背板；重新开启后恢复模糊。主壁纸始终清晰不变。配置、验收及现用安装记录见[概览模糊开关](docs/features/01-wallpaper-parallax.md#概览模糊开关)。
 
 新增默认关闭的“仅当前工作区视差”：关闭时每屏共用背景，开启且配套接口可用时才创建各工作区背景，关闭后释放额外资源。与滚动开关独立，补丁及验证状态见[工作区视差](docs/features/03-current-workspace-parallax.md)。
+
+`0.4.0` 新增默认关闭的“概览背景视差滚动”：横向跟随窗口列、纵向跟随工作区分别可选，默认都选；“仅在概览打开时更新”默认开启，关闭概览会暂停视差动画，再次打开同步当前位置。适用于模糊和清晰背板。[配置与边界](docs/prd/02-overview-parallax.md#设置与行为) · [实现及离屏验证](docs/features/04-overview-parallax.md)。**本功能尚未做隔离桌面验收或现用安装。**
 
 **不要直接在现用桌面开启 `Use external manager`。** 它会关闭所有屏幕的原生壁纸；若插件未能接管，只停用插件不会恢复。先在[隔离环境](docs/arch/01-dms-integration.md#阶段门禁与回滚)记录原设置并演练恢复。
 
