@@ -5,6 +5,7 @@
 | 当前要做的事 | 优先查看 |
 | --- | --- |
 | 安装、贡献、测试或整理公开仓库 | [README](../../README.md) · [贡献指南](../../CONTRIBUTING.md) · [测试说明](../../tests/README.md) · [整理记录](../features/07-repository-maintenance.md) |
+| 发布到 DMS 插件市场、核对注册元数据 | [市场提交记录](../features/08-plugin-marketplace.md) |
 | 核对功能边界或用户验收 | [PRD](../prd/01-wallpaper-parallax.md) |
 | 动态视频、每屏共享和当前验收边界 | [视频 PRD](../prd/03-video-wallpaper.md) · [43 项隔离验收及现用安装/回退](../features/06-video-wallpaper.md)（已实装，视频不支持工作区独立取景；现用视频视觉及硬件资源待确认） |
 | 定位插件入口、实测结果与试用说明 | [功能记录](../features/01-wallpaper-parallax.md) · [插件清单](../../NiriParallax/plugin.json) |

@@ -6,6 +6,7 @@
 
 - 整理面向使用者的 README、测试说明与补丁入口，补齐许可证、贡献指南、Issue / PR 模板和 GitHub Actions。
 - 排除本机缓存、恢复资料、开发工具状态和临时文件，保留公开验收摘要。详见[仓库整理记录](docs/features/07-repository-maintenance.md)。
+- 补充真实隔离验收截图，准备提交 DMS 插件市场注册；上架状态以官方注册表合并结果为准。详见[市场提交记录](docs/features/08-plugin-marketplace.md)。
 
 ## 0.6.0
 
