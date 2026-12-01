@@ -1,6 +1,7 @@
 pragma ComponentBehavior: Bound
 
 import QtQuick
+import QtQuick.Effects
 import "Parallax.js" as Parallax
 
 Item {
@@ -10,6 +11,7 @@ Item {
     required property string fillMode
     property bool isVideoSource: false
     property bool overscanEnabled: true
+    property bool blurEnabled: false
     required property real targetProgress
     required property bool animate
 
@@ -27,6 +29,19 @@ Item {
     property real _displayProgress: targetProgress
 
     clip: true
+    layer.enabled: blurEnabled && hasWallpaper && visible
+    layer.effect: layer.enabled ? blurEffect : null
+
+    Component {
+        id: blurEffect
+
+        MultiEffect {
+            blurEnabled: true
+            blur: 0.8
+            blurMax: 75
+            autoPaddingEnabled: false
+        }
+    }
 
     // 只动画化列进度，换图和输出尺寸变化直接按当前进度重新取景。
     Behavior on _displayProgress {

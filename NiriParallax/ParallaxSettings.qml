@@ -47,8 +47,15 @@ PluginSettings {
     ToggleSetting {
         settingKey: "overviewBlur"
         label: qsTr("概览背景模糊")
-        description: qsTr("仅切换概览背景图的模糊效果；关闭后仍显示清晰背景图。工作区壁纸始终清晰。")
+        description: qsTr("仅切换概览背板的模糊效果；关闭后仍显示清晰背板，不影响主壁纸。")
         defaultValue: true
+    }
+
+    OverviewToggleSetting {
+        settingKey: "overviewWallpaperBlur"
+        label: qsTr("概览时主壁纸模糊")
+        description: qsTr("打开概览时模糊工作区主壁纸，退出后恢复清晰。")
+        defaultValue: false
     }
 
     OverviewToggleSetting {

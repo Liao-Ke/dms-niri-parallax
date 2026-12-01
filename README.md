@@ -1,12 +1,14 @@
 # DMS Niri Parallax
 
-在 niri 上用普通 DMS 后台插件绘制随活动窗口列横移的静态壁纸，不改 DMS 本体。继续用 DMS 选图和定时轮换，概览背板按设置显示模糊或清晰的壁纸，工作区壁纸始终保持清晰。主壁纸的原生换图转场不生效。完整取舍见[功能范围](docs/prd/01-wallpaper-parallax.md#范围)。
+在 niri 上用普通 DMS 后台插件绘制随活动窗口列横移的静态壁纸，不改 DMS 本体。继续用 DMS 选图和定时轮换，概览背板按设置显示模糊或清晰的壁纸；工作区主壁纸默认清晰，可单独开启概览时模糊。主壁纸的原生换图转场不生效。完整取舍见[功能范围](docs/prd/01-wallpaper-parallax.md#范围)。
 
 **当前阶段：首版已通过[单屏隔离实测](docs/features/01-wallpaper-parallax.md#隔离实测)并在本机单屏启用，整体验收未完成；概览模糊开关已修正、重新验收并更新现用安装。** 插件目录为 [`NiriParallax/`](NiriParallax/plugin.json)；仅支持 niri 和本地静态 `Fill` 壁纸。
 
 插件设置提供默认关闭的“仅屏幕滚动时视差”开关；开启后需要支持滚动信号的 niri。接口依赖、补丁与验证状态见[功能记录](docs/features/02-scroll-only-parallax.md)。
 
-“概览背景模糊”（`overviewBlur`）默认 `true`；设为 `false` 后，概览仍显示同一张壁纸，在概览视差关闭时以居中 `Fill` 呈现清晰背板；重新开启后恢复模糊。主壁纸始终清晰不变。配置、验收及现用安装记录见[概览模糊开关](docs/features/01-wallpaper-parallax.md#概览模糊开关)。
+“概览背景模糊”（`overviewBlur`）默认 `true`；设为 `false` 后，概览仍显示同一张壁纸，在概览视差关闭时以居中 `Fill` 呈现清晰背板；重新开启后恢复模糊。此开关不影响主壁纸。配置、验收及现用安装记录见[概览模糊开关](docs/features/01-wallpaper-parallax.md#概览模糊开关)。
+
+`0.5.0` 新增“概览时主壁纸模糊”（`overviewWallpaperBlur`），**默认关闭**。开启后，打开概览会模糊工作区主壁纸，退出概览恢复清晰；与背板模糊和概览视差分别独立。[实现与验证状态](docs/features/05-overview-wallpaper-blur.md)；尚未安装到现用 DMS。
 
 新增默认关闭的“仅当前工作区视差”：关闭时每屏共用背景，开启且配套接口可用时才创建各工作区背景，关闭后释放额外资源。与滚动开关独立，补丁及验证状态见[工作区视差](docs/features/03-current-workspace-parallax.md)。
 

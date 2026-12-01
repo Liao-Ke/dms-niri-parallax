@@ -24,10 +24,14 @@ TestCase {
     QtObject {
         id: pluginServiceState
 
+        property var savedData: null
+
         signal pluginDataChanged(string changedPluginId)
 
         function loadPluginData(pluginId, key, defaultValue) {
-            return settingsState.getPluginSetting(pluginId, key, defaultValue);
+            return savedData === null
+                ? settingsState.getPluginSetting(pluginId, key, defaultValue)
+                : savedData[key] ?? defaultValue;
         }
 
         function savePluginData(pluginId, key, value) {
@@ -50,7 +54,7 @@ TestCase {
         property var allWorkspaces: []
         property var windows: []
         property bool titleOnlyWindowsUpdate: false
-        property bool inOverview: false
+        property var inOverview: false
     }
 
     QtObject {
@@ -74,6 +78,7 @@ TestCase {
     function init() {
         failOnWarning(/ReferenceError|TypeError|Binding loop|Unable to assign|Cannot assign/);
         currentPluginService = pluginServiceState;
+        pluginServiceState.savedData = null;
         settingsState.screenPreferences = {};
         settingsState.pluginSettings = {};
         compositorState.isNiri = true;
@@ -204,6 +209,224 @@ TestCase {
         compare(backdropLoader.active, true);
         verify(backdropLoader.item !== null);
         compare(backdropLoader.item.blurred, false);
+    }
+
+    function test_overviewWallpaperBlurDefaultsAndInvalidValues_data() {
+        return [
+            { tag: "missing", value: undefined, enabled: false },
+            { tag: "true", value: true, enabled: true },
+            { tag: "false", value: false, enabled: false },
+            { tag: "null", value: null, enabled: false },
+            { tag: "true-string", value: "true", enabled: false },
+            { tag: "false-string", value: "false", enabled: false },
+            { tag: "zero", value: 0, enabled: false },
+            { tag: "one", value: 1, enabled: false },
+            { tag: "array", value: [], enabled: false },
+            { tag: "object", value: {}, enabled: false }
+        ];
+    }
+
+    function test_overviewWallpaperBlurDefaultsAndInvalidValues(row) {
+        settingsState.screenPreferences = { wallpaper: [] };
+        settingsState.pluginSettings = {
+            niriParallax: { overviewWallpaperBlur: row.value }
+        };
+        createDaemon();
+        daemonInstance._hasTakenOver = true;
+        niriState.inOverview = true;
+        compare(daemonInstance._overviewWallpaperBlur, row.enabled);
+        compare(daemonInstance._mainWallpaperBlurActive, row.enabled);
+    }
+
+    function test_mainWallpaperBlurRequiresEveryGate_data() {
+        return Array.from({ length: 16 }, (unused, mask) => ({
+            tag: String(mask),
+            isNiri: Boolean(mask & 1),
+            isExternal: Boolean(mask & 2),
+            hasTakenOver: Boolean(mask & 4),
+            inOverview: Boolean(mask & 8),
+            active: mask === 15
+        }));
+    }
+
+    function test_mainWallpaperBlurRequiresEveryGate(row) {
+        settingsState.screenPreferences = row.isExternal ? { wallpaper: [] } : {};
+        settingsState.pluginSettings = { niriParallax: { overviewWallpaperBlur: true } };
+        createDaemon();
+        compositorState.isNiri = row.isNiri;
+        daemonInstance._hasTakenOver = row.hasTakenOver;
+        niriState.inOverview = row.inOverview;
+        compare(daemonInstance._overviewWallpaperBlur, true);
+        compare(daemonInstance._mainWallpaperBlurActive, row.active, row.tag);
+    }
+
+    function test_mainWallpaperBlurRequiresBooleanOverview_data() {
+        return test_overviewWallpaperBlurDefaultsAndInvalidValues_data();
+    }
+
+    function test_mainWallpaperBlurRequiresBooleanOverview(row) {
+        settingsState.screenPreferences = { wallpaper: [] };
+        settingsState.pluginSettings = { niriParallax: { overviewWallpaperBlur: true } };
+        createDaemon();
+        daemonInstance._hasTakenOver = true;
+        niriState.inOverview = row.value;
+        compare(daemonInstance._mainWallpaperBlurActive, row.enabled);
+    }
+
+    function test_mainWallpaperBlurTracksOverviewAndTakeover() {
+        settingsState.screenPreferences = { wallpaper: [] };
+        settingsState.pluginSettings = { niriParallax: { overviewWallpaperBlur: true } };
+        createDaemon();
+        niriState.inOverview = true;
+        compare(daemonInstance._mainWallpaperBlurActive, false);
+        daemonInstance._hasTakenOver = true;
+        compare(daemonInstance._mainWallpaperBlurActive, true);
+        niriState.inOverview = false;
+        compare(daemonInstance._mainWallpaperBlurActive, false);
+        niriState.inOverview = true;
+        compare(daemonInstance._mainWallpaperBlurActive, true);
+        daemonInstance._hasTakenOver = false;
+        compare(daemonInstance._mainWallpaperBlurActive, false);
+        daemonInstance._hasTakenOver = true;
+        compare(daemonInstance._mainWallpaperBlurActive, true);
+        settingsState.screenPreferences = {};
+        compare(daemonInstance._hasTakenOver, false);
+        compare(daemonInstance._mainWallpaperBlurActive, false);
+        settingsState.screenPreferences = { wallpaper: [] };
+        compare(daemonInstance._mainWallpaperBlurActive, false);
+        daemonInstance._hasTakenOver = true;
+        compare(daemonInstance._mainWallpaperBlurActive, true);
+        compositorState.isNiri = false;
+        compare(daemonInstance._mainWallpaperBlurActive, false);
+        compositorState.isNiri = true;
+        compare(daemonInstance._mainWallpaperBlurActive, false);
+        daemonInstance._hasTakenOver = true;
+        compare(daemonInstance._mainWallpaperBlurActive, true);
+    }
+
+    function test_overviewWallpaperSettingArrivesLateAndRemovalDisables_data() {
+        return [
+            { tag: "key-removed", settings: { niriParallax: {} } },
+            { tag: "plugin-removed", settings: {} }
+        ];
+    }
+
+    function test_overviewWallpaperSettingArrivesLateAndRemovalDisables(row) {
+        settingsState.screenPreferences = { wallpaper: [] };
+        createDaemon();
+        daemonInstance._hasTakenOver = true;
+        niriState.inOverview = true;
+        compare(daemonInstance._overviewWallpaperBlur, false);
+        compare(daemonInstance._mainWallpaperBlurActive, false);
+        settingsState.pluginSettings = { niriParallax: { overviewWallpaperBlur: true } };
+        tryCompare(daemonInstance, "_overviewWallpaperBlur", true);
+        compare(daemonInstance._mainWallpaperBlurActive, true);
+        settingsState.pluginSettings = row.settings;
+        tryCompare(daemonInstance, "_overviewWallpaperBlur", false);
+        compare(daemonInstance._mainWallpaperBlurActive, false);
+    }
+
+    function test_overviewWallpaperServiceArrivalRemovalAndRestoration() {
+        currentPluginService = null;
+        settingsState.screenPreferences = { wallpaper: [] };
+        settingsState.pluginSettings = { niriParallax: { overviewWallpaperBlur: true } };
+        createDaemon();
+        daemonInstance._hasTakenOver = true;
+        niriState.inOverview = true;
+        compare(daemonInstance._overviewWallpaperBlur, false);
+        compare(daemonInstance._mainWallpaperBlurActive, false);
+        currentPluginService = pluginServiceState;
+        tryCompare(daemonInstance, "_overviewWallpaperBlur", true);
+        compare(daemonInstance._mainWallpaperBlurActive, true);
+        currentPluginService = null;
+        tryCompare(daemonInstance, "_overviewWallpaperBlur", false);
+        compare(daemonInstance._mainWallpaperBlurActive, false);
+        currentPluginService = pluginServiceState;
+        tryCompare(daemonInstance, "_overviewWallpaperBlur", true);
+        compare(daemonInstance._mainWallpaperBlurActive, true);
+    }
+
+    function test_overviewWallpaperSaveSignalReloadsOnlyMatchingPlugin() {
+        settingsState.screenPreferences = { wallpaper: [] };
+        createDaemon();
+        daemonInstance._hasTakenOver = true;
+        niriState.inOverview = true;
+        pluginServiceState.savedData = { overviewWallpaperBlur: true };
+        pluginServiceState.pluginDataChanged("otherPlugin");
+        wait(0);
+        compare(daemonInstance._overviewWallpaperBlur, false);
+        compare(daemonInstance._mainWallpaperBlurActive, false);
+        for (const enabled of [true, false, true, false]) {
+            pluginServiceState.savedData = { overviewWallpaperBlur: enabled };
+            pluginServiceState.pluginDataChanged("niriParallax");
+            tryCompare(daemonInstance, "_overviewWallpaperBlur", enabled);
+            compare(daemonInstance._mainWallpaperBlurActive, enabled);
+        }
+        compare(settingsState.pluginSettings, {});
+    }
+
+    function test_overviewWallpaperChangesPreserveSettingsAndScrollBaseline_data() {
+        return [
+            { tag: "sharp-without-motion", overviewBlur: false, overviewParallax: false },
+            { tag: "blurred-with-motion", overviewBlur: true, overviewParallax: true }
+        ];
+    }
+
+    function test_overviewWallpaperChangesPreserveSettingsAndScrollBaseline(row) {
+        enableWorkspaceCapability();
+        startOverview({
+            scrollOnly: true,
+            currentWorkspaceOnly: true,
+            overviewBlur: row.overviewBlur,
+            overviewParallax: row.overviewParallax,
+            overviewParallaxHorizontal: true,
+            overviewParallaxVertical: false,
+            overviewParallaxOnlyInOverview: true
+        });
+        niriState.inOverview = true;
+        niriState.allWorkspaces = niriState.allWorkspaces.map(workspace =>
+            Object.assign({}, workspace, { active_window_id: 12 }));
+        tryVerify(() => daemonInstance._lastColumns.get(10) === 5);
+        compare(daemonInstance._outputProgress.get("DP-1"), 0);
+        setWindows(1, 9);
+        tryVerify(() => daemonInstance._workspaceProgress.get(10) === 0.4);
+        const progress = daemonInstance._outputProgress;
+        const workspaceProgress = daemonInstance._workspaceProgress;
+        for (const enabled of [true, false, true]) {
+            pluginServiceState.savePluginData("niriParallax", "overviewWallpaperBlur", enabled);
+            tryCompare(daemonInstance, "_overviewWallpaperBlur", enabled);
+            wait(0);
+            compare(daemonInstance._mainWallpaperBlurActive, enabled);
+            compare(daemonInstance._outputProgress, progress);
+            compare(daemonInstance._workspaceProgress, workspaceProgress);
+            compare(daemonInstance._lastScrolls.get(10), { revision: 1, progress: 0.4 });
+            compare(daemonInstance._lastColumns.get(10), 5);
+            compare(daemonInstance._scrollOnly, true);
+            compare(daemonInstance._currentWorkspaceOnly, true);
+            compare(daemonInstance._overviewBlur, row.overviewBlur);
+            compare(backdropLoader.item.blurred, row.overviewBlur);
+            compare(daemonInstance._overviewParallax, row.overviewParallax);
+            compare(daemonInstance._overviewParallaxHorizontal, true);
+            compare(daemonInstance._overviewParallaxVertical, false);
+            compare(daemonInstance._overviewParallaxOnlyInOverview, true);
+        }
+        pluginServiceState.savePluginData("otherPlugin", "overviewWallpaperBlur", false);
+        wait(0);
+        compare(daemonInstance._overviewWallpaperBlur, true);
+        compare(daemonInstance._mainWallpaperBlurActive, true);
+        compare(daemonInstance._outputProgress, progress);
+        compare(daemonInstance._workspaceProgress, workspaceProgress);
+        compare(daemonInstance._lastScrolls.get(10), { revision: 1, progress: 0.4 });
+        niriState.allWorkspaces = niriState.allWorkspaces.map(workspace =>
+            Object.assign({}, workspace, { active_window_id: 13 }));
+        tryVerify(() => daemonInstance._lastColumns.get(10) === 9);
+        compare(daemonInstance._outputProgress.get("DP-1"), 0.4);
+        compare(daemonInstance._workspaceProgress.get(10), 0.4);
+        setWindows(2, 1);
+        tryVerify(() => daemonInstance._outputProgress.get("DP-1") === 0);
+        compare(daemonInstance._workspaceProgress.get(10), 0);
+        compare(daemonInstance._lastScrolls.get(10), { revision: 2, progress: 0 });
+        compare(toastState.errors, 0);
     }
 
     function test_overviewTogglePreservesScrollBaseline() {

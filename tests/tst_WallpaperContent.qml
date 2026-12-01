@@ -288,6 +288,123 @@ TestCase {
         tryCompare(wallpaper, "_displayProgress", 0);
     }
 
+    function test_blurTogglePreservesImageAndFraming_data() {
+        return [
+            { tag: "overscan", overscanEnabled: true },
+            { tag: "no-overscan", overscanEnabled: false }
+        ];
+    }
+
+    function test_blurTogglePreservesImageAndFraming(row) {
+        const wallpaper = loadWallpaper({
+            wallpaperPath: fixture("split.xpm"),
+            overscanEnabled: row.overscanEnabled
+        });
+        const image = wallpaper._displayedImage;
+        const request = wallpaper._request;
+        const geometry = [image.x, image.y, image.width, image.height];
+        compare(wallpaper.blurEnabled, false);
+
+        for (let iteration = 0; iteration < 3; ++iteration) {
+            wallpaper.blurEnabled = true;
+            verify(wallpaper.layer.enabled);
+            verify(wallpaper.layer.effect !== null);
+            compare(wallpaper._displayedImage, image);
+            compare(wallpaper._request, request);
+            compare(wallpaper._candidateImage, null);
+            compare([image.x, image.y, image.width, image.height], geometry);
+            wallpaper.blurEnabled = false;
+            verify(!wallpaper.layer.enabled);
+            compare(wallpaper.layer.effect, null);
+        }
+    }
+
+    function test_hiddenBlurReleasesEffectAndKeepsImage() {
+        const wallpaper = loadWallpaper({ blurEnabled: true });
+        const image = wallpaper._displayedImage;
+        verify(wallpaper.layer.enabled);
+        verify(wallpaper.layer.effect !== null);
+        wallpaper.visible = false;
+        verify(!wallpaper.layer.enabled);
+        compare(wallpaper.layer.effect, null);
+        compare(wallpaper._displayedImage, image);
+        wallpaper.visible = true;
+        verify(wallpaper.layer.enabled);
+        compare(wallpaper._displayedImage, image);
+    }
+
+    function test_blurRetainsFailedImageAndRecoversAtCurrentProgress() {
+        const wallpaper = loadWallpaper({ blurEnabled: true });
+        const image = wallpaper._displayedImage;
+        ignoreWarning(/Cannot open: .*does-not-exist.xpm/);
+        wallpaper.wallpaperPath = fixture("does-not-exist.xpm");
+        tryVerify(() => wallpaper.preflightError !== "");
+        compare(wallpaper._displayedImage, image);
+        verify(wallpaper.layer.enabled);
+        wallpaper.blurEnabled = false;
+        verify(!wallpaper.layer.enabled);
+        compare(wallpaper.layer.effect, null);
+        wallpaper.blurEnabled = true;
+        wallpaper.targetProgress = 0.8;
+        wallpaper.wallpaperPath = fixture("panorama.xpm");
+        tryCompare(wallpaper, "preflightReady", true);
+        verify(wallpaper.layer.enabled);
+        verifyCoverage(wallpaper, 4);
+        fuzzyCompare(wallpaper._displayedImage.x,
+            -(wallpaper._displayedImage.width - wallpaper.width) * 0.8, 0.00001);
+    }
+
+    function test_blurDoesNotAffectAnotherOutput() {
+        const first = loadWallpaper();
+        const second = loadWallpaper();
+        const secondImage = second._displayedImage;
+        first.blurEnabled = true;
+        first.targetProgress = 0.8;
+        verify(first.layer.enabled);
+        compare(second.blurEnabled, false);
+        verify(!second.layer.enabled);
+        compare(second.layer.effect, null);
+        compare(second._displayedImage, secondImage);
+        compare(second.targetProgress, 0.4);
+    }
+
+    function test_blurPixelsAndRestoredSharpness() {
+        if (GraphicsInfo.api === GraphicsInfo.Software)
+            skip("模糊像素需要 OpenGL 或其他支持着色器的场景图后端");
+        const wallpaper = loadWallpaper({
+            wallpaperPath: fixture("split.xpm"),
+            targetProgress: 0.5
+        });
+        wallpaper._displayedImage.smooth = false;
+        verify(waitForRendering(wallpaper));
+        const sharp = grabImage(wallpaper);
+        wallpaper.blurEnabled = true;
+        verify(waitForRendering(wallpaper));
+        const blurred = grabImage(wallpaper);
+        const middle = Math.floor(blurred.width / 2);
+        const sampleHeight = Math.floor(blurred.height / 2);
+        verify(!blurred.equals(sharp));
+        verify(blurred.red(middle - 2, sampleHeight) > 15);
+        verify(blurred.blue(middle - 2, sampleHeight) > 15);
+        verify(blurred.red(middle + 2, sampleHeight) > 15);
+        verify(blurred.blue(middle + 2, sampleHeight) > 15);
+        for (const edge of [[0, 0], [blurred.width - 1, 0],
+            [0, blurred.height - 1], [blurred.width - 1, blurred.height - 1]])
+            compare(blurred.alpha(edge[0], edge[1]), 255);
+        wallpaper.width = 240;
+        wallpaper.height = 320;
+        verifyCoverage(wallpaper, 2);
+        verify(waitForRendering(wallpaper));
+        const resized = grabImage(wallpaper);
+        compare(resized.alpha(0, 0), 255);
+        compare(resized.alpha(resized.width - 1, resized.height - 1), 255);
+        wallpaper.blurEnabled = false;
+        wallpaper.width = 400;
+        wallpaper.height = 200;
+        verify(waitForRendering(wallpaper));
+        verify(grabImage(wallpaper).equals(sharp));
+    }
+
     function test_wallpaperStaysSharpWithoutEffectLayer_data() {
         return [
             { tag: "overscan", overscanEnabled: true },

@@ -74,11 +74,12 @@ TestCase {
 
     function test_defaultsAndLabels() {
         compare(settingsPage.pluginId, "niriParallax");
-        compare(settingsPage.children.length, 7);
+        compare(settingsPage.children.length, 8);
         const expected = [
             ["scrollOnly", false, "仅屏幕滚动时视差"],
             ["currentWorkspaceOnly", false, "仅当前工作区视差"],
             ["overviewBlur", true, "概览背景模糊"],
+            ["overviewWallpaperBlur", false, "概览时主壁纸模糊"],
             ["overviewParallax", false, "概览背景视差滚动"],
             ["overviewParallaxHorizontal", true, "横向跟随窗口列"],
             ["overviewParallaxVertical", true, "纵向跟随工作区"],
@@ -91,6 +92,7 @@ TestCase {
             compare(setting.label, label, key);
             verify(setting.description.length > 0, key);
         }
+        verify(!toggle("overviewBlur").description.includes("工作区壁纸始终清晰"));
     }
 
     function test_masterDisablesAndDimsOnlyOverviewChildren() {
@@ -102,7 +104,7 @@ TestCase {
                 compare(toggle(key).opacity, enabled ? 1 : 0.5, key);
             }
             for (const key of ["scrollOnly", "currentWorkspaceOnly", "overviewBlur",
-                "overviewParallax"]) {
+                "overviewWallpaperBlur", "overviewParallax"]) {
                 compare(toggle(key).enabled, true, key);
                 compare(toggle(key).opacity, 1, key);
             }
@@ -110,7 +112,8 @@ TestCase {
     }
 
     function test_focusTargetsHaveAccessibleLabels_data() {
-        return ["overviewParallax"].concat(childKeys).map(key => ({ tag: key, key: key }));
+        return ["overviewWallpaperBlur", "overviewParallax"].concat(childKeys)
+            .map(key => ({ tag: key, key: key }));
     }
 
     function test_focusTargetsHaveAccessibleLabels(row) {
@@ -144,7 +147,7 @@ TestCase {
     }
 
     function test_missingNativeStructureWarns(row) {
-        for (const key of ["overviewParallax"].concat(childKeys))
+        for (const key of ["overviewWallpaperBlur", "overviewParallax"].concat(childKeys))
             ignoreWarning(new RegExp("NiriParallax: " + key + " .*无法保证无障碍"));
         const brokenPage = Qt.createQmlObject(
             settingsSource.replace(row.original, row.replacement), suite,
@@ -154,8 +157,9 @@ TestCase {
     }
 
     function test_masterPreservesEveryChildCombination_data() {
-        return Array.from({ length: 8 }, (unused, mask) => ({
+        return Array.from({ length: 16 }, (unused, mask) => ({
             tag: String(mask),
+            wallpaperBlur: Boolean(mask & 8),
             values: childKeys.map((key, index) => Boolean(mask & (1 << index)))
         }));
     }
@@ -163,6 +167,7 @@ TestCase {
     function test_masterPreservesEveryChildCombination(row) {
         const master = toggle("overviewParallax");
         master.value = true;
+        toggle("overviewWallpaperBlur").value = row.wallpaperBlur;
         childKeys.forEach((key, index) => toggle(key).value = row.values[index]);
         for (const enabled of [false, true, false, true]) {
             master.value = enabled;
@@ -171,6 +176,7 @@ TestCase {
                 compare(toggle(key).enabled, enabled, key);
             });
             compare(toggle("overviewBlur").value, true);
+            compare(toggle("overviewWallpaperBlur").value, row.wallpaperBlur);
         }
     }
 
@@ -180,14 +186,53 @@ TestCase {
 
     function test_childChangesLeaveOtherSettingsIndependent(row) {
         toggle("overviewParallax").value = true;
+        toggle("overviewWallpaperBlur").value = true;
         for (const value of [false, true]) {
             toggle(row.key).value = value;
             for (const key of childKeys)
                 compare(toggle(key).value, key === row.key ? value : true, key);
             compare(toggle("overviewParallax").value, true);
             compare(toggle("overviewBlur").value, true);
+            compare(toggle("overviewWallpaperBlur").value, true);
             compare(toggle("scrollOnly").value, false);
             compare(toggle("currentWorkspaceOnly").value, false);
+        }
+    }
+
+    function test_wallpaperBlurChangesLeaveOtherSettingsIndependent_data() {
+        return Array.from({ length: 16 }, (unused, mask) => ({
+            tag: String(mask),
+            overviewBlur: Boolean(mask & 1),
+            overviewParallax: Boolean(mask & 2),
+            scrollOnly: Boolean(mask & 4),
+            currentWorkspaceOnly: Boolean(mask & 8)
+        }));
+    }
+
+    function test_wallpaperBlurChangesLeaveOtherSettingsIndependent(row) {
+        const otherValues = {
+            overviewBlur: row.overviewBlur,
+            overviewParallax: row.overviewParallax,
+            scrollOnly: row.scrollOnly,
+            currentWorkspaceOnly: row.currentWorkspaceOnly,
+            overviewParallaxHorizontal: false,
+            overviewParallaxVertical: true,
+            overviewParallaxOnlyInOverview: false
+        };
+        for (const key of Object.keys(otherValues))
+            toggle(key).value = otherValues[key];
+        const setting = toggle("overviewWallpaperBlur");
+        for (const enabled of [true, false, true]) {
+            setting.value = enabled;
+            compare(setting.value, enabled);
+            compare(setting.enabled, true);
+            compare(setting.opacity, 1);
+            for (const key of Object.keys(otherValues))
+                compare(toggle(key).value, otherValues[key], key);
+            for (const key of childKeys) {
+                compare(toggle(key).enabled, row.overviewParallax, key);
+                compare(toggle(key).opacity, row.overviewParallax ? 1 : 0.5, key);
+            }
         }
     }
 }

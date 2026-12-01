@@ -31,6 +31,9 @@ Item {
     property bool _scrollOnly: false
     property bool _currentWorkspaceOnly: false
     property bool _overviewBlur: true
+    property bool _overviewWallpaperBlur: false
+    readonly property bool _mainWallpaperBlurActive: _overviewWallpaperBlur
+        && _isNiri && _isExternal && _hasTakenOver && NiriService.inOverview === true
     property bool _overviewParallax: false
     property bool _overviewParallaxHorizontal: true
     property bool _overviewParallaxVertical: true
@@ -122,6 +125,8 @@ Item {
             daemon.pluginId, "currentWorkspaceOnly", false) === true;
         daemon._overviewBlur = daemon.pluginService?.loadPluginData(
             daemon.pluginId, "overviewBlur", true) !== false;
+        daemon._overviewWallpaperBlur = daemon.pluginService?.loadPluginData(
+            daemon.pluginId, "overviewWallpaperBlur", false) === true;
         daemon._overviewParallax = daemon.pluginService?.loadPluginData(
             daemon.pluginId, "overviewParallax", false) === true;
         daemon._overviewParallaxHorizontal = daemon.pluginService?.loadPluginData(
@@ -336,6 +341,7 @@ Item {
                 wallpaperPath: backgroundWindow.wallpaperOutput.wallpaperPath
                 fillMode: backgroundWindow.wallpaperOutput.fillMode
                 isVideoSource: backgroundWindow.wallpaperOutput.isVideoSource
+                blurEnabled: backgroundWindow.visible && daemon._mainWallpaperBlurActive
                 targetProgress: {
                     const output = backgroundWindow.wallpaperOutput;
                     return backgroundWindow.workspaceId === null ? output.sharedProgress
