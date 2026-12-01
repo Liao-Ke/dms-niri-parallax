@@ -1,0 +1,44 @@
+{
+  "commands": {
+    "qml-lifecycle": [
+      "/usr/lib/qt6/bin/qmltestrunner",
+      "-input",
+      "/home/Lsk/Documents/Code/Projects/dms-niri-parallax/tests/tst_WallpaperOutput.qml"
+    ],
+    "niri-cache-lifecycle": [
+      "/home/Lsk/Documents/Code/Projects/dms-niri-parallax/.local-build/workspace-background-niri/target/debug/deps/niri-f5b165378bef067c",
+      "workspace_background_tests",
+      "--test-threads=1"
+    ]
+  },
+  "environment": {
+    "PATH": "/usr/bin:/bin",
+    "HOME": "/tmp/parallax-resource-bench/home",
+    "XDG_CONFIG_HOME": "/tmp/parallax-resource-bench/config",
+    "XDG_CONFIG_DIRS": "/tmp/parallax-resource-bench/config",
+    "XDG_CACHE_HOME": "/tmp/parallax-resource-bench/cache",
+    "XDG_DATA_HOME": "/tmp/parallax-resource-bench/data",
+    "XDG_DATA_DIRS": "/usr/share",
+    "XDG_STATE_HOME": "/tmp/parallax-resource-bench/state",
+    "XDG_RUNTIME_DIR": "/tmp/parallax-resource-bench/runtime",
+    "TMPDIR": "/tmp/parallax-resource-bench/tmp",
+    "DBUS_SESSION_BUS_ADDRESS": "unix:path=/tmp/parallax-resource-bench/runtime/no-session-bus",
+    "DBUS_SYSTEM_BUS_ADDRESS": "unix:path=/tmp/parallax-resource-bench/runtime/no-system-bus",
+    "NIRI_SOCKET": "/tmp/parallax-resource-bench/runtime/no-niri",
+    "WAYLAND_DISPLAY": "no-wayland",
+    "DISPLAY": "",
+    "QT_QPA_PLATFORM": "offscreen",
+    "QT_QPA_OFFSCREEN_NO_GLX": "1",
+    "QT_QUICK_BACKEND": "software",
+    "QSG_RENDER_LOOP": "basic",
+    "QT_SCALE_FACTOR": "1",
+    "GSETTINGS_BACKEND": "memory",
+    "LANG": "C.UTF-8",
+    "LC_ALL": "C.UTF-8",
+    "EGL_PLATFORM": "surfaceless",
+    "LIBGL_ALWAYS_SOFTWARE": "1",
+    "GALLIUM_DRIVER": "llvmpipe",
+    "__EGL_VENDOR_LIBRARY_FILENAMES": "/usr/share/glvnd/egl_vendor.d/50_mesa.json",
+    "__GLX_VENDOR_LIBRARY_NAME": "mesa"
+  }
+}

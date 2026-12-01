@@ -1,0 +1,20 @@
+{
+  "test_date": "2026-12-01",
+  "baseline_commit": "49abc3012e6de6840186b0d90c0742c034fce48f",
+  "worktree_clean_before_test": true,
+  "qt_version": "6.12.1",
+  "platform": "offscreen software",
+  "hardware_gpu_measured": false,
+  "formal_matrix_processes": 40,
+  "formal_matrix_condition_groups": 20,
+  "lifecycle_processes": 1,
+  "validated_processes": 41,
+  "plugin_source_sha256": {
+    "NiriParallax/ParallaxDaemon.qml": "954549d19bd52f7deee3915ee3bb7dd6682fcec95b7dffe875bb98659f2d3b43",
+    "NiriParallax/ParallaxSettings.qml": "61dda6aeda725a7b011a7f9c48a34281c02110926a03d82e1c9b07382eaac3d1",
+    "NiriParallax/SharpOverviewBackground.qml": "669c929922e721b5c4e8fd8fd8e8f543a44c95887efa805b81c06529ede0b6fc",
+    "NiriParallax/WallpaperContent.qml": "1e681bbfd7eed8b4fdc4ee91d30f3391b0afc5b6bda65173b25d4a25a89a801b",
+    "NiriParallax/WallpaperOutput.qml": "cf75e89950f7ec31895aa6279a23fea7d915138de6b1777a3130e57cee236486",
+    "NiriParallax/Parallax.js": "8f34d1c46259d4bec180541c9290940aacc199ef4c8d72e13abda5465b3349b7"
+  }
+}

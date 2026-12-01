@@ -1,0 +1,82 @@
+[
+  {
+    "phase": "shared_after",
+    "images": 1,
+    "layers": 1,
+    "allocated_mib": 66.01803588867188,
+    "anonymous_mib": 71.125,
+    "allocator_free_mib": 1.345245361328125
+  },
+  {
+    "phase": "shared_after_repeat",
+    "images": 1,
+    "layers": 1,
+    "allocated_mib": 66.052490234375,
+    "anonymous_mib": 292.953125,
+    "allocator_free_mib": 222.998291015625
+  },
+  {
+    "phase": "shared_after_cycle_3",
+    "images": 1,
+    "layers": 1,
+    "allocated_mib": 66.05674743652344,
+    "anonymous_mib": 356.2421875,
+    "allocator_free_mib": 286.27919006347656
+  },
+  {
+    "phase": "shared_after_cycle_4",
+    "images": 1,
+    "layers": 1,
+    "allocated_mib": 66.01826477050781,
+    "anonymous_mib": 355.89453125,
+    "allocator_free_mib": 286.2864227294922
+  },
+  {
+    "phase": "shared_after_cycle_5",
+    "images": 1,
+    "layers": 1,
+    "allocated_mib": 66.07032775878906,
+    "anonymous_mib": 356.02734375,
+    "allocator_free_mib": 286.23435974121094
+  },
+  {
+    "phase": "shared_after_cycle_6",
+    "images": 1,
+    "layers": 1,
+    "allocated_mib": 66.06484985351562,
+    "anonymous_mib": 356.20703125,
+    "allocator_free_mib": 286.2398376464844
+  },
+  {
+    "phase": "shared_after_cycle_7",
+    "images": 1,
+    "layers": 1,
+    "allocated_mib": 66.07733154296875,
+    "anonymous_mib": 419.52734375,
+    "allocator_free_mib": 349.54376220703125
+  },
+  {
+    "phase": "shared_after_cycle_8",
+    "images": 1,
+    "layers": 1,
+    "allocated_mib": 66.06985473632812,
+    "anonymous_mib": 419.6171875,
+    "allocator_free_mib": 349.5199890136719
+  },
+  {
+    "phase": "shared_after_cycle_9",
+    "images": 1,
+    "layers": 1,
+    "allocated_mib": 66.02914428710938,
+    "anonymous_mib": 419.15234375,
+    "allocator_free_mib": 349.5919494628906
+  },
+  {
+    "phase": "shared_after_cycle_10",
+    "images": 1,
+    "layers": 1,
+    "allocated_mib": 66.0794677734375,
+    "anonymous_mib": 419.3125,
+    "allocator_free_mib": 349.5142822265625
+  }
+]

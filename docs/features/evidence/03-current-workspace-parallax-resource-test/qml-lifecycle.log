@@ -1,0 +1,17 @@
+********* Start testing of qmltestrunner *********
+Config: Using QtTest library 6.12.1, Qt 6.12.1 (x86_64-little_endian-lp64 shared (dynamic) release build; by GCC 16.2.1 20260810), arch unknown
+PASS   : qmltestrunner::WallpaperOutput::initTestCase()
+PASS   : qmltestrunner::WallpaperOutput::test_defaultSharesOneImageForAllWorkspaces()
+PASS   : qmltestrunner::WallpaperOutput::test_disappearingWorkspacesReturnToShared()
+PASS   : qmltestrunner::WallpaperOutput::test_failedDisableKeepsWorkspaceBackgroundsUntilReady()
+PASS   : qmltestrunner::WallpaperOutput::test_failedEnableKeepsSharedBackground()
+PASS   : qmltestrunner::WallpaperOutput::test_failedImageKeepsOldPixels()
+PASS   : qmltestrunner::WallpaperOutput::test_outputsDoNotShareWorkspaceObjectsAndRemovalReleasesThem()
+PASS   : qmltestrunner::WallpaperOutput::test_progressChangeDoesNotAllocateAndKeepsInactiveImage()
+PASS   : qmltestrunner::WallpaperOutput::test_quickToggleCancelsPendingCopies()
+PASS   : qmltestrunner::WallpaperOutput::test_toggleAllocatesThenDestroysCopies()
+PASS   : qmltestrunner::WallpaperOutput::test_workspaceCreationOnlyAllocatesNewLayer()
+PASS   : qmltestrunner::WallpaperOutput::test_workspaceUpdatesPreserveExistingLayers()
+PASS   : qmltestrunner::WallpaperOutput::cleanupTestCase()
+Totals: 13 passed, 0 failed, 0 skipped, 0 blacklisted, 1446ms
+********* Finished testing of qmltestrunner *********

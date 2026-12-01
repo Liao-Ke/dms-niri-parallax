@@ -1,0 +1,13 @@
+
+running 9 tests
+test layer::workspace_background_tests::malformed_reserved_background_never_becomes_shared ... ok
+test layer::workspace_background_tests::scoped_background_requires_matching_workspace_and_excludes_backdrop ... ok
+test layer::workspace_background_tests::shared_background_keeps_all_render_paths ... ok
+test layer::workspace_background_tests::workspace_ids_are_not_workspace_indices ... ok
+test render_helpers::xray::workspace_background_tests::disabled_workspaces_keep_one_shared_buffer_set ... ok
+test render_helpers::xray::workspace_background_tests::output_removal_releases_every_cache ... ok
+test render_helpers::xray::workspace_background_tests::scoped_workspaces_and_capture_targets_use_distinct_buffers ... ok
+test render_helpers::xray::workspace_background_tests::switching_deleting_and_disabling_release_unused_cache_sets ... ok
+test render_helpers::xray::workspace_background_tests::workspace_background_pixels_stay_isolated_with_blur_and_capture ... ok
+
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 542 filtered out; finished in 0.58s
